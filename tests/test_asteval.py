@@ -1120,6 +1120,45 @@ def test_tryelsefinally(nested):
     isvalue(interp, "ran_finally", True)
     isvalue(interp, "after_val", 3)
 
+@pytest.mark.parametrize("nested", [False, True])
+def test_finally_after_return_break_continue(nested):
+    """finally runs after return, break, continue and unhandled errors"""
+    interp = make_interpreter(nested_symtable=nested)
+    interp(textwrap.dedent("""
+        out = []
+        def f():
+            try:
+                return 1
+            finally:
+                out.append('return')
+            out.append('not reached')
+        x = f()
+        for i in range(4):
+            try:
+                if i == 1:
+                    continue
+                if i == 2:
+                    break
+            finally:
+                out.append(i)
+        try:
+            try:
+                y = 1/0
+            finally:
+                out.append('error')
+        except ZeroDivisionError:
+            out.append('caught')
+        def g():
+            try:
+                return 1
+            finally:
+                return 2
+        z = g()
+    """))
+    isvalue(interp, "x", 1)
+    isvalue(interp, "out", ['return', 0, 1, 2, 'error', 'caught'])
+    isvalue(interp, "z", 2)
+
 
 
 

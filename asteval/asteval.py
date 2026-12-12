@@ -923,8 +923,15 @@ class Interpreter:
                 self.run(tnode)
 
         if hasattr(node, 'finalbody'):
+            # The finally block runs also after return, break, continue or
+            # an exception that was not handled, which then go on unless the
+            # finally block itself returns, breaks, continues or raises.
+            pending = self.retval, self._interrupt, self.error
+            self.retval, self._interrupt, self.error = None, None, []
             for tnode in node.finalbody:
                 self.run(tnode)
+            if self.retval is None and self._interrupt is None and not self.error:
+                self.retval, self._interrupt, self.error = pending
 
     def on_raise(self, node):    # ('type', 'inst', 'tback')
         """Raise statement: note difference for python 2 and 3."""
