@@ -1782,6 +1782,35 @@ def test_delete_slice(nested):
         assert interp("g.dlist") == [1, 3, 5, 7, 15, 17, 19, 21]
 
 @pytest.mark.parametrize("nested", [False, True])
+def test_delete_items(nested, capsys):
+    """del of items, also of items of nested containers"""
+    interp = make_interpreter(nested_symtable=nested)
+    interp(textwrap.dedent("""
+        x = [[1, 2], [3, 4]]
+        d = {'a': [1, 2, 3], 'b': 2}
+        del x[0][1], d['a'][0]
+        del d['b']
+    """))
+    check_error(interp)
+    isvalue(interp, 'x', [[1], [3, 4]])
+    isvalue(interp, 'd', {'a': [2, 3]})
+    assert capsys.readouterr().out == ''
+
+    interp("del d[[1]]")
+    check_error(interp, 'TypeError')
+
+    interp(textwrap.dedent("""
+        del x[1]
+        y = 1/0
+    """))
+    check_error(interp, 'ZeroDivisionError', 'y = 1/0')
+
+    if nested:
+        interp("lst = [Group(x=1), 2]")
+        interp("del lst[0].x")
+        assert len(interp("lst")) == 2
+
+@pytest.mark.parametrize("nested", [False, True])
 def test_unsafe_procedure_access(nested):
     """
     addressing https://github.com/lmfit/asteval/security/advisories/GHSA-vp47-9734-prjw

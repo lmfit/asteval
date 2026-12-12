@@ -631,10 +631,25 @@ class Interpreter:
 
     def on_delete(self, node):    # ('targets',)
         """Delete statement."""
-        print('on delete, ', node)
         for tnode in node.targets:
             if tnode.ctx.__class__ != ast.Del:
                 break
+            if tnode.__class__ == ast.Subscript:
+                # delete from the container in place, as for x[0] or
+                # g.x[0][1], unless it belongs to a read-only symbol
+                base = tnode.value
+                while base.__class__ in (ast.Attribute, ast.Subscript):
+                    base = base.value
+                if (base.__class__ == ast.Name and
+                    base.id not in self.readonly_symbols):
+                    nslice = self.run(tnode.slice)
+                    if is_hashable(nslice) or isinstance(nslice, slice):
+                        del self.run(tnode.value)[nslice]
+                    else:
+                        errmsg = f"unhashable type {type(nslice)}"
+                        self.raise_exception(tnode.slice, exc=TypeError,
+                                             msg=errmsg)
+                continue
             children = []
             while tnode.__class__ == ast.Attribute:
                 children.append(tnode.attr)
@@ -644,33 +659,6 @@ class Interpreter:
                 children.append(tnode.id)
                 children.reverse()
                 self.symtable.pop('.'.join(children))
-            elif tnode.__class__ == ast.Subscript:
-                nslice = self.run(tnode.slice)
-                children = []
-                tnode = tnode.value
-                while tnode.__class__ == ast.Attribute:
-                    children.append(tnode.attr)
-                    tnode = tnode.value
-                if (tnode.__class__ == ast.Name and
-                    tnode.id not in self.readonly_symbols):
-                    children.append(tnode.id)
-                    children.reverse()
-                    sname = '.'.join(children)
-                    val = self.run(sname)
-                    # del val[nslice]
-                    if is_hashable(nslice) or isinstance(nslice, slice):
-                        del val[nslice]
-                    else:
-                        errmsg = f"unhashable type {type(nslice)}"
-                        self.raise_exception(node.slice, exc=TypeError,
-                                             msg=errmsg)
-                    if len(children) == 1:
-                        self.symtable[sname] = val
-                    else:
-                        child = self.symtable[children[0]]
-                        for cname in children[1:-1]:
-                            child = child[cname]
-                        setattr(child, children[-1], val)
 
     def on_unaryop(self, node):    # ('op', 'operand')
         """Unary operator."""
