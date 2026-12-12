@@ -1120,6 +1120,42 @@ def test_tryelsefinally(nested):
     isvalue(interp, "ran_finally", True)
     isvalue(interp, "after_val", 3)
 
+@pytest.mark.parametrize("nested", [False, True])
+def test_except_clauses(nested):
+    """except clauses match by class, also for raise and assert statements"""
+    interp = make_interpreter(nested_symtable=nested)
+    interp(textwrap.dedent("""
+        out = []
+        try:
+            raise ValueError('bad value')
+        except KeyError:
+            out.append('wrong')
+        except ValueError as e:
+            out.append(str(e))
+        try:
+            raise KeyError('k')
+        except LookupError:
+            out.append('lookup')
+        try:
+            assert False, 'not true'
+        except AssertionError as e:
+            out.append(str(e))
+        try:
+            x = [][1]
+        except (KeyError, IndexError):
+            out.append('tuple')
+    """))
+    check_error(interp)
+    isvalue(interp, "out", ['bad value', 'lookup', 'not true', 'tuple'])
+
+    interp(textwrap.dedent("""
+        try:
+            x = 1/0
+        except NoSuchError:
+            x = -1
+    """))
+    check_error(interp, 'NameError')
+
 
 
 

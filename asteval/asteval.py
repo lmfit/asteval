@@ -904,12 +904,19 @@ class Interpreter:
             self.run(tnode, with_raise=False)
             no_errors = no_errors and len(self.error) == 0
             if len(self.error) > 0:
-                e_type, e_value, _ = self.error[-1].exc_info
+                err = self.error[-1]
+                e_type, e_value = err.exc, err.exc_info[1]
+                if not isinstance(e_value, e_type):
+                    # such as from an assert statement in the try block
+                    e_value = e_type(err.msg)
                 for hnd in node.handlers:
                     htype = None
                     if hnd.type is not None:
-                        htype = __builtins__.get(hnd.type.id, None)
-                    if htype is None or isinstance(e_type(), htype):
+                        # run() does nothing while there are errors
+                        errors, self.error = self.error, []
+                        htype = self.run(hnd.type)
+                        self.error = errors
+                    if htype is None or issubclass(e_type, htype):
                         self.error = []
                         self._interrupt = None
                         if hnd.name is not None:
@@ -940,7 +947,11 @@ class Interpreter:
             msg = f"{msg:s}: {msg2:s}"
         # Prevent KeyboardInterrupt, SystemExit, GeneratorExit from escaping the sandbox
         if issubclass(out.__class__, Exception):
-            self.raise_exception(None, exc=out.__class__, msg=msg, expr='')
+            try:
+                raise out
+            except Exception:
+                # keep the exception for "except ... as name"
+                self.raise_exception(None, exc=out.__class__, msg=msg, expr='')
         else:
             self.raise_exception(node, exc=RuntimeError, msg=f"{NORAISE} {out.__name__}")
 
