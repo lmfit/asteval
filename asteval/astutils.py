@@ -288,7 +288,11 @@ def safe_getattr(obj, attr, raise_exc, node, allow_unsafe_modules=False):
             (attr.startswith('__') and attr.endswith('__')))
     if not unsafe:
         for dtype, attrlist in UNSAFE_ATTRS_DTYPES.items():
-            unsafe = (isinstance(obj, dtype) or obj is dtype) and attr in attrlist
+            # also check classes: a subclass such as numpy.matrix would
+            # otherwise give the unbound method, e.g. matrix.tofile(arr, path)
+            unsafe = ((isinstance(obj, dtype) or
+                       (isinstance(obj, type) and issubclass(obj, dtype)))
+                      and attr in attrlist)
             if unsafe:
                 break
     if not unsafe and not allow_unsafe_modules:
