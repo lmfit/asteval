@@ -1993,6 +1993,22 @@ def test_unsafe_ndarray_attrs(nested):
 
 
 @pytest.mark.parametrize("nested", [False, True])
+def test_unsafe_ndarray_subclass_attrs(nested):
+    "test that ndarray subclasses (as classes) cannot access dump and tofile"
+    if HAS_NUMPY:
+        interp = make_interpreter(nested_symtable=nested)
+        interp("arr = arange(10)/5.0")
+        interp("matrix.tofile(arr, 'file.out')")
+        check_error(interp, 'AttributeError')
+        interp("y = 'clear'")
+        interp("matrix.dump(arr, 'file.out')")
+        check_error(interp, 'AttributeError')
+        interp("y = 'clear'")
+        interp("y = ndarray.tofile")
+        check_error(interp, 'AttributeError')
+
+
+@pytest.mark.parametrize("nested", [False, True])
 def test_type_returns_string(nested):
     "test that 'type(x)' returns a string, not a type"
     interp = make_interpreter(nested_symtable=nested)
