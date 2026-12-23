@@ -333,12 +333,24 @@ class SafeFormatter(Formatter):
                 obj = obj[i]
         return obj, first
 
-_FORMAT_WIDTH = re.compile(r'\{[^{}]*?:[^{}]*?(\d+)[^{}]*?\}')
-
 def safe_format(_string, raise_exc, node, *args, **kwargs):
-    for match in _FORMAT_WIDTH.finditer(_string):
-        if int(match.group(1)) > MAX_STR_LEN:
-            raise RuntimeError(f"String length exceeded, max string length is {MAX_STR_LEN}")
+    # Reject huge width/precision in a format spec before formatting
+    # allocates the result. Numbers in a format spec are width or
+    # precision, so any value over the limit is unsafe.
+    try:
+        specs = [spec for _, _, spec, _ in Formatter().parse(_string) if spec]
+    except ValueError:
+        specs = []
+    for spec in specs:
+        digits = ''
+        for char in spec + ' ':
+            if char.isdigit():
+                digits += char
+            elif digits:
+                if int(digits) > MAX_STR_LEN:
+                    raise RuntimeError(
+                        f"String length exceeded, max string length is {MAX_STR_LEN}")
+                digits = ''
     formatter = SafeFormatter(raise_exc, node)
     out = formatter.vformat(_string, args, kwargs)
     if len(out) > MAX_STR_LEN:
