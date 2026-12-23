@@ -2024,3 +2024,17 @@ def test_type_returns_string(nested):
 
 if __name__ == '__main__':
     pytest.main(['-v', '-x', '-s'])
+
+def test_string_length_limits_cover_bytes_and_format():
+    interp = make_interpreter()
+    for expr in ("len(b'x' * 1000000)",
+                 "len(1000000 * b'x')",
+                 "len(bytearray(b'x') * 1000000)",
+                 "len(b'x' * 200000 + b'y' * 200000)",
+                 "len(f'{1:1000000}')"):
+        interp(expr)
+        check_error(interp, 'RuntimeError')
+    assert interp("len(b'x' * 1000)") == 1000
+    check_error(interp, None)
+    assert interp("len(f'{1:10}')") == 10
+    check_error(interp, None)

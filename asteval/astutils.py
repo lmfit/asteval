@@ -230,14 +230,18 @@ def safe_pow(base, exp):
 
 def safe_mult(arg1, arg2):
     """safe version of multiply"""
-    if isinstance(arg1, str) and isinstance(arg2, int) and len(arg1) * arg2 > MAX_STR_LEN:
-        raise RuntimeError(f"String length exceeded, max string length is {MAX_STR_LEN}")
+    for seq, count in ((arg1, arg2), (arg2, arg1)):
+        if isinstance(seq, (str, bytes, bytearray)) and isinstance(count, int):
+            if count > 0 and len(seq) > MAX_STR_LEN // count:
+                raise RuntimeError(f"String length exceeded, max string length is {MAX_STR_LEN}")
     return arg1 * arg2
 
 
 def safe_add(arg1, arg2):
     """safe version of add"""
-    if isinstance(arg1, str) and isinstance(arg2, str) and len(arg1) + len(arg2) > MAX_STR_LEN:
+    if (isinstance(arg1, (str, bytes, bytearray)) and
+            isinstance(arg2, type(arg1)) and
+            len(arg1) + len(arg2) > MAX_STR_LEN):
         raise RuntimeError(f"String length exceeded, max string length is {MAX_STR_LEN}")
     return arg1 + arg2
 
@@ -329,9 +333,17 @@ class SafeFormatter(Formatter):
                 obj = obj[i]
         return obj, first
 
+_FORMAT_WIDTH = re.compile(r'\{[^{}]*?:[^{}]*?(\d+)[^{}]*?\}')
+
 def safe_format(_string, raise_exc, node, *args, **kwargs):
+    for match in _FORMAT_WIDTH.finditer(_string):
+        if int(match.group(1)) > MAX_STR_LEN:
+            raise RuntimeError(f"String length exceeded, max string length is {MAX_STR_LEN}")
     formatter = SafeFormatter(raise_exc, node)
-    return formatter.vformat(_string, args, kwargs)
+    out = formatter.vformat(_string, args, kwargs)
+    if len(out) > MAX_STR_LEN:
+        raise RuntimeError(f"String length exceeded, max string length is {MAX_STR_LEN}")
+    return out
 
 def valid_symbol_name(name):
     """Determine whether the input symbol name is a valid name.
