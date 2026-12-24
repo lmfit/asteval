@@ -45,7 +45,8 @@ from sys import exc_info, stderr, stdout
 
 from .astutils import (numpy, ExceptionHolder, ReturnedNone, Empty,
                        make_symbol_table, op2func, safe_getattr, safe_setattr,
-                       safe_format, valid_symbol_name, is_hashable, Procedure)
+                       safe_format, valid_symbol_name, is_hashable, Procedure,
+                       MAX_STR_LEN)
 
 ALL_NODES = ['arg', 'assert', 'assign', 'attribute', 'augassign',
              'binop', 'boolop', 'break', 'call', 'compare',
@@ -315,6 +316,8 @@ class Interpreter:
         # recursive calls into this run method.
         try:
             ret = handler(node)
+            if (isinstance(ret, (str, bytes)) and len(ret) > MAX_STR_LEN):
+                raise RuntimeError(f"max string length of {MAX_STR_LEN} exceeded.")
             if isinstance(ret, enumerate):
                 ret = list(ret)
             return ret
@@ -678,8 +681,10 @@ class Interpreter:
 
     def on_binop(self, node):    # ('left', 'op', 'right')
         """Binary operator."""
-        return op2func(node.op)(self.run(node.left),
-                                self.run(node.right))
+        ret = op2func(node.op)(self.run(node.left), self.run(node.right))
+        if (isinstance(ret, (str, bytes)) and len(ret) > MAX_STR_LEN):
+            raise RuntimeError(f"max string length of {MAX_STR_LEN} exceeded.")
+        return ret
 
     def on_boolop(self, node):    # ('op', 'values')
         """Boolean operator."""
