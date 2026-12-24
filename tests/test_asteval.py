@@ -2013,5 +2013,71 @@ def test_finally_runs_on_return_and_break(nested):
     assert interp.symtable['i'] == 0
 
 
+@pytest.mark.parametrize("nested", [False, True])
+def test_return_and_interrupt_in_else_and_finally(nested):
+    "test return, break, and continue in the else and finally blocks"
+    interp = make_interpreter(nested_symtable=nested)
+    interp(textwrap.dedent("""
+        out = []
+        def noop():
+            return 0
+        def return_in_else():
+            try:
+                x = 1
+            except ValueError:
+                pass
+            else:
+                return 'else'
+            finally:
+                noop()
+            return 'end'
+        def return_in_finally():
+            try:
+                return 'try'
+            finally:
+                return 'finally'
+        def return_in_try():
+            try:
+                return 'try'
+            except ValueError:
+                pass
+            else:
+                out.append('else')
+            finally:
+                noop()
+            return 'end'
+        def break_in_finally():
+            for i in range(3):
+                try:
+                    return 'try'
+                finally:
+                    break
+            return 'end'
+        ret = [return_in_else(), return_in_finally(), return_in_try(), break_in_finally()]
+        cont, brk = [], []
+        for i in range(4):
+            try:
+                pass
+            except ValueError:
+                pass
+            else:
+                if i == 1:
+                    continue
+            cont.append(i)
+        for i in range(4):
+            try:
+                pass
+            finally:
+                if i == 2:
+                    break
+            brk.append(i)
+        """))
+    check_error(interp, None)
+    assert interp.symtable['ret'] == ['else', 'finally', 'try', 'end']
+    assert interp.symtable['out'] == []
+    assert interp.symtable['cont'] == [0, 2, 3]
+    assert interp.symtable['brk'] == [0, 1]
+
+
 if __name__ == '__main__':
     pytest.main(['-v', '-x', '-s'])
