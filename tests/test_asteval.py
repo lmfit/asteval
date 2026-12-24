@@ -846,31 +846,6 @@ def test_dict_comprehension(nested):
     interp(dict_in)
     check_error(interp, 'SyntaxError')
 
-
-@pytest.mark.parametrize("nested", [False, True])
-def test_set_comprehension(nested):
-    """test set comprehension"""
-    interp = make_interpreter(nested_symtable=nested)
-    set_in = "x = {(a,2*b) for a in range(5) for b in range(4)}"
-    set_out = {(4, 0), (3, 4), (4, 6), (0, 2), (2, 2), (1, 0), (1, 6),
-               (4, 2), (3, 0), (3, 6), (2, 4), (1, 2), (0, 4), (3, 2),
-               (4, 4), (0, 0), (2, 0), (1, 4), (0, 6), (2, 6)}
-    interp(set_in)
-    isvalue(interp, "x", set_out)
-
-@pytest.mark.parametrize("nested", [False, True])
-def test_dict_comprehension(nested):
-    """test set comprehension"""
-    interp = make_interpreter(nested_symtable=nested)
-    dict_in = "x = {a:2*b for a in range(5) for b in range(4)}"
-    dict_out = {0: 6, 1: 6, 2: 6, 3: 6, 4: 6}
-    interp(dict_in)
-    isvalue(interp, 'x', dict_out)
-
-    dict_in = "x = {a:yield for a in range(5) for yield in range(4)}"
-    interp(dict_in)
-    check_error(interp, 'SyntaxError')
-
 @pytest.mark.parametrize("nested", [False, True])
 def test_comprehension_tuple_unpacking(nested):
     """test comprehensions with tuple unpacking including nested tuples"""
@@ -933,16 +908,6 @@ def test_comprehension_no_leak(nested):
     isvalue(interp, 'm', [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)])
     assert 'i' not in interp.symtable
     isvalue(interp, 'j', 42)
-
-@pytest.mark.parametrize("nested", [False, True])
-def test_ifexp(nested):
-    """test if expressions"""
-    interp = make_interpreter(nested_symtable=nested)
-    interp('x = 2')
-    interp('y = 4 if x > 0 else -1')
-    interp('z = 4 if x > 3 else -1')
-    isvalue(interp, 'y', 4)
-    isvalue(interp, 'z', -1)
 
 @pytest.mark.parametrize("nested", [False, True])
 def test_ifexp(nested):
@@ -2020,6 +1985,32 @@ def test_type_returns_string(nested):
 
     tval = interp.symtable.get('t2')
     assert isinstance(tval, str)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_finally_runs_on_return_and_break(nested):
+    "test that finally blocks run on return and break"
+    interp = make_interpreter(nested_symtable=nested)
+    interp(textwrap.dedent("""
+        out = []
+        def f():
+            try:
+                return 1.5
+            finally:
+                out.append('finally')
+        xret = f()
+        ox = []
+        for i in range(7):
+            try:
+                break
+            finally:
+                ox.append('after break')
+        """))
+    check_error(interp, None)
+    assert interp.symtable['xret'] == 1.5
+    assert interp.symtable['out'] == ['finally']
+    assert interp.symtable['ox'] == ['after break']
+    assert interp.symtable['i'] == 0
 
 
 if __name__ == '__main__':
