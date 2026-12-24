@@ -6,16 +6,16 @@ utility functions for asteval
 """
 import ast
 import io
-import os
-import sys
 import math
 import numbers
+import os
 import re
-
+import sys
+from string import Formatter
 from tokenize import ENCODING as tk_ENCODING
 from tokenize import NAME as tk_NAME
 from tokenize import tokenize as generate_tokens
-from string import Formatter
+
 try:
     import ctypes
 except ImportError:
@@ -43,7 +43,6 @@ except ImportError:
 # This is a necessary API but it's undocumented and moved around
 # between Python releases
 from _string import formatter_field_name_split
-
 
 MAX_EXPONENT = 10000
 MAX_STR_LEN = 2 << 17  # 256KiB
