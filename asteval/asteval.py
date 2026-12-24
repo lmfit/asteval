@@ -634,7 +634,6 @@ class Interpreter:
 
     def on_delete(self, node):    # ('targets',)
         """Delete statement."""
-        print('on delete, ', node)
         for tnode in node.targets:
             if tnode.ctx.__class__ != ast.Del:
                 break
@@ -906,7 +905,7 @@ class Interpreter:
         """Try/except/else/finally blocks."""
         no_errors = True
         for tnode in node.body:
-            self.run(tnode, with_raise=False)
+            out = self.run(tnode, with_raise=False)
             no_errors = no_errors and len(self.error) == 0
             if len(self.error) > 0:
                 e_type, e_value, _ = self.error[-1].exc_info
@@ -923,6 +922,11 @@ class Interpreter:
                             self.run(tline)
                         break
                 break
+        try_retval = self.retval
+        # save interrupt/return so that error / finally blocks can run
+        try_interrupt = self._interrupt
+        self.retval = self._interrupt = None
+
         if no_errors and hasattr(node, 'orelse'):
             for tnode in node.orelse:
                 self.run(tnode)
@@ -930,6 +934,9 @@ class Interpreter:
         if hasattr(node, 'finalbody'):
             for tnode in node.finalbody:
                 self.run(tnode)
+        self.retval = try_retval
+        self._interrupt = try_interrupt
+        return
 
     def on_raise(self, node):    # ('type', 'inst', 'tback')
         """Raise statement: note difference for python 2 and 3."""
