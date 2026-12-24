@@ -922,20 +922,22 @@ class Interpreter:
                             self.run(tline)
                         break
                 break
-        try_retval = self.retval
-        # save interrupt/return so that error / finally blocks can run
-        try_interrupt = self._interrupt
-        self.retval = self._interrupt = None
-
         if no_errors and hasattr(node, 'orelse'):
             for tnode in node.orelse:
                 self.run(tnode)
 
+        # save interrupt/return so that the finally block can run
+        try_retval = self.retval
+        try_interrupt = self._interrupt
+        self.retval = self._interrupt = None
+
         if hasattr(node, 'finalbody'):
             for tnode in node.finalbody:
                 self.run(tnode)
-        self.retval = try_retval
-        self._interrupt = try_interrupt
+        # a return/break/continue in the finally block replaces the saved one
+        if self.retval is None and self._interrupt is None:
+            self.retval = try_retval
+            self._interrupt = try_interrupt
         return
 
     def on_raise(self, node):    # ('type', 'inst', 'tback')
