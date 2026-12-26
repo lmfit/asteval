@@ -970,6 +970,29 @@ def test_raise(nested):
     check_error(interp, 'NameError', 'bob')
 
 @pytest.mark.parametrize("nested", [False, True])
+def test_tryexcept_tuple(nested):
+    """test except clause with a tuple of exception types"""
+    interp = make_interpreter(nested_symtable=nested)
+    interp(textwrap.dedent("""
+            x = []
+            for expr in ('1/0', '[1][5]'):
+                try:
+                    eval_it = 1/0 if expr == '1/0' else [1][5]
+                except (IndexError, ZeroDivisionError) as err:
+                    x.append(str(err))
+            """))
+    assert len(interp.error) == 0
+    isvalue(interp, 'x', ['division by zero', 'list index out of range'])
+
+    interp(textwrap.dedent("""
+            try:
+                y = 1/0
+            except (KeyError, IndexError):
+                y = 2
+            """))
+    check_error(interp, 'ZeroDivisionError')
+
+@pytest.mark.parametrize("nested", [False, True])
 def test_tryexcept(nested):
     """test try/except"""
     interp = make_interpreter(nested_symtable=nested)
