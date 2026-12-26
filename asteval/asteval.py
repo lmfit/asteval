@@ -912,7 +912,11 @@ class Interpreter:
                 for hnd in node.handlers:
                     htype = None
                     if hnd.type is not None:
-                        htype = __builtins__.get(hnd.type.id, None)
+                        # one type, or a tuple of types
+                        htypes = [__builtins__.get(n.id, None)
+                                  for n in getattr(hnd.type, 'elts', [hnd.type])]
+                        if None not in htypes:
+                            htype = tuple(htypes)
                     if htype is None or isinstance(e_type(), htype):
                         self.error = []
                         self._interrupt = None
