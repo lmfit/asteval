@@ -600,6 +600,66 @@ def test_assignment(nested):
 
 
 @pytest.mark.parametrize("nested", [False, True])
+def test_starred_unpacking(nested):
+    """test starred unpacking in assignments, displays, calls, comprehensions"""
+    interp = make_interpreter(nested_symtable=nested)
+
+    interp(textwrap.dedent("""
+        x = [1, 2, 3]
+        a, *b = x
+        """))
+    isvalue(interp, 'a', 1)
+    isvalue(interp, 'b', [2, 3])
+
+    interp('*a, b = x')
+    isvalue(interp, 'a', [1, 2])
+    isvalue(interp, 'b', 3)
+
+    interp('a, *b, c = x')
+    isvalue(interp, 'a', 1)
+    isvalue(interp, 'b', [2])
+    isvalue(interp, 'c', 3)
+
+    interp('a, *b = [1]')
+    isvalue(interp, 'a', 1)
+    isvalue(interp, 'b', [])
+
+    interp('a, (b, *c) = [1, [2, 3, 4]]')
+    isvalue(interp, 'a', 1)
+    isvalue(interp, 'b', 2)
+    isvalue(interp, 'c', [3, 4])
+
+    interp('[a, *b] = x')
+    isvalue(interp, 'a', 1)
+    isvalue(interp, 'b', [2, 3])
+
+    interp(textwrap.dedent("""
+        y = [*x, 4]
+        z = (*x, 4)
+        s = {*x, 4}
+        """))
+    isvalue(interp, 'y', [1, 2, 3, 4])
+    isvalue(interp, 'z', (1, 2, 3, 4))
+    isvalue(interp, 's', {1, 2, 3, 4})
+
+    interp.symtable['add3'] = lambda a, b, c: a + b + c
+    interp('total = add3(*x)')
+    isvalue(interp, 'total', 6)
+
+    interp('result = [rest for first, *rest in [(1, 2, 3), (4, 5)]]')
+    isvalue(interp, 'result', [[2, 3], [5]])
+    assert interp.symtable.get('first') is None
+    assert interp.symtable.get('rest') is None
+
+    interp('a, b = [1]')
+    check_error(interp, 'ValueError', 'not enough values to unpack')
+    interp('a, *b, c = [1]')
+    check_error(interp, 'ValueError', 'not enough values to unpack')
+    interp('a, b = [1, 2, 3]')
+    check_error(interp, 'ValueError', 'too many values to unpack')
+
+
+@pytest.mark.parametrize("nested", [False, True])
 @pytest.mark.parametrize("attr", ["__private__", "func_globals"])
 def test_unsafe_attribute_assignment(nested, attr):
     """unsafe attribute assignment"""
