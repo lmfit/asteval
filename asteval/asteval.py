@@ -496,9 +496,19 @@ class Interpreter:
             self.raise_exception(node, exc=AssertionError, msg=msg)
         return True
 
-    def on_list(self, node):    # ('elt', 'ctx')
+    def _run_elts(self, elts):
+        """Evaluate display/call elements, expanding starred elements."""
+        out = []
+        for elt in elts:
+            if elt.__class__ == ast.Starred:
+                out.extend(self.run(elt.value))
+            else:
+                out.append(self.run(elt))
+        return out
+
+    def on_list(self, node):  # ('elt', 'ctx')
         """List."""
-        return [self.run(e) for e in node.elts]
+        return self._run_elts(node.elts)
 
     def on_tuple(self, node):    # ('elts', 'ctx')
         """Tuple."""
@@ -506,7 +516,7 @@ class Interpreter:
 
     def on_set(self, node):    # ('elts')
         """Set."""
-        return {self.run(k) for k in node.elts}
+        return set(self._run_elts(node.elts))
 
     def on_dict(self, node):    # ('keys', 'values')
         """Dictionary."""
@@ -580,12 +590,29 @@ class Interpreter:
                                      msg=errmsg)
 
 
+        elif node.__class__ == ast.Starred:
+            self.node_assign(node.value, val)
         elif node.__class__ in (ast.Tuple, ast.List):
-            if len(val) == len(node.elts):
-                for telem, tval in zip(node.elts, val):
+            values = list(val)
+            starred = [i for i, elt in enumerate(node.elts)
+                       if elt.__class__ == ast.Starred]
+            if not starred:
+                if len(values) > len(node.elts):
+                    raise ValueError('too many values to unpack')
+                if len(values) < len(node.elts):
+                    raise ValueError('not enough values to unpack')
+                for telem, tval in zip(node.elts, values):
                     self.node_assign(telem, tval)
             else:
-                raise ValueError('too many values to unpack')
+                index = starred[0]
+                if len(values) < len(node.elts) - 1:
+                    raise ValueError('not enough values to unpack')
+                for telem, tval in zip(node.elts[:index], values[:index]):
+                    self.node_assign(telem, tval)
+                stop = len(values) - (len(node.elts) - index - 1)
+                self.node_assign(node.elts[index], values[index:stop])
+                for telem, tval in zip(node.elts[index + 1:], values[stop:]):
+                    self.node_assign(telem, tval)
 
     def on_attribute(self, node):    # ('value', 'attr', 'ctx')
         """Extract attribute."""
@@ -796,25 +823,12 @@ class Interpreter:
         names = []
         if target.__class__ == ast.Name:
             names.append(target.id)
-        elif target.__class__ == ast.Tuple:
+        elif target.__class__ in (ast.Tuple, ast.List):
             for elt in target.elts:
                 names.extend(self._extract_names_from_target(elt))
+        elif target.__class__ == ast.Starred:
+            names.extend(self._extract_names_from_target(target.value))
         return names
-
-    def _target_to_structure(self, target):
-        """Convert AST target to a structure for unpacking (str or nested tuple)"""
-        if target.__class__ == ast.Name:
-            return target.id
-        elif target.__class__ == ast.Tuple:
-            return tuple([self._target_to_structure(elt) for elt in target.elts])
-
-    def _unpack_to_target(self, target_structure, value):
-        """Recursively unpack value and assign to symtable according to target_structure"""
-        if isinstance(target_structure, str):
-            self.symtable[target_structure] = value
-        elif isinstance(target_structure, tuple):
-            for target_elem, val_elem in zip(target_structure, value):
-                self._unpack_to_target(target_elem, val_elem)
 
     def _comp_save_syms(self, node):
         """find and save symbols that will be used in a comprehension"""
@@ -837,18 +851,16 @@ class Interpreter:
     def do_generator(self, gnodes, node, out):
         """general purpose generator """
         gnode = gnodes[0]
-        # Validate target names and convert to structure for unpacking
+        # Validate target names
         target_names = self._extract_names_from_target(gnode.target)
         for name in target_names:
             if not valid_symbol_name(name) or name in self.readonly_symbols:
                 errmsg = f"invalid symbol name (reserved word?) {name}"
                 self.raise_exception(gnode.target, exc=NameError, msg=errmsg)
 
-        target_structure = self._target_to_structure(gnode.target)
 
         for val in self.run(gnode.iter):
-            # Unpack value to target structure
-            self._unpack_to_target(target_structure, val)
+            self.node_assign(gnode.target, val)
 
             add = True
             for cond in gnode.ifs:
@@ -968,7 +980,7 @@ class Interpreter:
         if not callable(func) and not isinstance(func, type):
             msg = f"'{func}' is not callable!!"
             self.raise_exception(node, exc=TypeError, msg=msg)
-        args = [self.run(targ) for targ in node.args]
+        args = self._run_elts(node.args)
         starargs = getattr(node, 'starargs', None)
         if starargs is not None:
             args = args + self.run(starargs)
