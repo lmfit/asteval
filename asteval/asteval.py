@@ -921,6 +921,9 @@ class Interpreter:
             no_errors = no_errors and len(self.error) == 0
             if len(self.error) > 0:
                 e_type, e_value, _ = self.error[-1].exc_info
+                if e_type is None:  # a "raise" statement: nothing is in flight
+                    e_type = self.error[-1].exc
+                    e_value = e_type(self.error[-1].msg)
                 for hnd in node.handlers:
                     htype = None
                     if hnd.type is not None:
@@ -929,7 +932,7 @@ class Interpreter:
                                   for n in getattr(hnd.type, 'elts', [hnd.type])]
                         if None not in htypes:
                             htype = tuple(htypes)
-                    if htype is None or isinstance(e_type(), htype):
+                    if htype is None or issubclass(e_type, htype):
                         self.error = []
                         self._interrupt = None
                         if hnd.name is not None:
@@ -961,6 +964,8 @@ class Interpreter:
         excnode = node.exc
         msgnode = node.cause
         out = self.run(excnode)
+        if isinstance(out, type) and issubclass(out, Exception):
+            out = out()  # "raise ValueError" is "raise ValueError()"
         try:
             msg = ' '.join(out.args)
         except TypeError:
