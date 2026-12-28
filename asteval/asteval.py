@@ -39,6 +39,7 @@ functions that are considered unsafe are missing ('eval', 'exec', and
 import ast
 import copy
 import inspect
+import operator
 import sys
 import time
 from sys import exc_info, stderr, stdout
@@ -47,6 +48,16 @@ from .astutils import (numpy, ExceptionHolder, ReturnedNone, Empty,
                        make_symbol_table, op2func, safe_getattr, safe_setattr,
                        safe_format, valid_symbol_name, is_hashable, Procedure,
                        MAX_STR_LEN)
+
+# augmented assignments that change a mutable value in place.  '**=' and '<<='
+# are not listed: they keep the size limits of the safe operators.
+INPLACE_OPERATORS = {ast.Add: operator.iadd, ast.Sub: operator.isub,
+                     ast.Mult: operator.imul, ast.MatMult: operator.imatmul,
+                     ast.Div: operator.itruediv,
+                     ast.FloorDiv: operator.ifloordiv,
+                     ast.Mod: operator.imod, ast.RShift: operator.irshift,
+                     ast.BitAnd: operator.iand, ast.BitOr: operator.ior,
+                     ast.BitXor: operator.ixor}
 
 ALL_NODES = ['arg', 'assert', 'assign', 'attribute', 'augassign',
              'binop', 'boolop', 'break', 'call', 'compare',
@@ -637,9 +648,17 @@ class Interpreter:
 
     def on_augassign(self, node):    # ('target', 'op', 'value')
         """Augmented assign."""
-        return self.node_assign(node.target,
-                                op2func(node.op)(self.run(node.target),
-                                                 self.run(node.value)))
+        target = self.run(node.target)
+        value = self.run(node.value)
+        mutable = (list, dict, set, bytearray)
+        if numpy is not None:
+            mutable += (numpy.ndarray,)
+        op = None
+        if isinstance(target, mutable):
+            op = INPLACE_OPERATORS.get(node.op.__class__)
+        if op is None:
+            op = op2func(node.op)
+        return self.node_assign(node.target, op(target, value))
 
 
     def on_slice(self, node):    # ():('lower', 'upper', 'step')

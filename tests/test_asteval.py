@@ -1927,6 +1927,32 @@ def test_augassign(nested):
 
 
 @pytest.mark.parametrize("nested", [False, True])
+def test_augassign_inplace(nested):
+    """augmented assignment changes a mutable object in place"""
+    interp = make_interpreter(nested_symtable=nested)
+
+    interp(textwrap.dedent("""
+    a = [1]
+    b = a
+    a += [2]
+    d = {'k': [1]}
+    inner = d['k']
+    d['k'] *= 2
+    s = {1}
+    t = s
+    s |= {2}
+    u = (1,)
+    v = u
+    u += (2,)
+    """))
+    check_error(interp, None)
+    assert interp.symtable['b'] == [1, 2]
+    assert interp.symtable['inner'] == [1, 1]
+    assert interp.symtable['t'] == {1, 2}
+    assert interp.symtable['v'] == (1,)
+
+
+@pytest.mark.parametrize("nested", [False, True])
 def test_augassign_lineno(nested):
     """test lineno on augassign operation"""
     interp = make_interpreter(nested_symtable=nested)
