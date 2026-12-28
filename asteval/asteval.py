@@ -1047,13 +1047,19 @@ class Interpreter:
                 self.raise_exception(node, exc=NameError, msg=errmsg)
 
         kwargs = []
-        offset = len(node.args.args) - len(node.args.defaults)
+        positional = node.args.posonlyargs + node.args.args
+        offset = len(positional) - len(node.args.defaults)
         for idef, defnode in enumerate(node.args.defaults):
             defval = self.run(defnode)
-            keyval = self.run(node.args.args[idef+offset])
+            keyval = self.run(positional[idef+offset])
             kwargs.append((keyval, defval))
 
-        args = [tnode.arg for tnode in node.args.args[:offset]]
+        args = [tnode.arg for tnode in positional[:offset]]
+        posonly = [tnode.arg for tnode in node.args.posonlyargs]
+        kwonly = [tnode.arg for tnode in node.args.kwonlyargs]
+        kwdefaults = {tnode.arg: self.run(defnode) for tnode, defnode in
+                      zip(node.args.kwonlyargs, node.args.kw_defaults)
+                      if defnode is not None}
         doc = None
         nb0 = body[0]
         if isinstance(nb0, ast.Expr) and isinstance(nb0.value, ast.Constant):
@@ -1068,7 +1074,9 @@ class Interpreter:
         proc = Procedure(name, self, doc=doc, lineno=self.lineno,
                          body=body, text=ast.unparse(node),
                          args=args, kwargs=kwargs, vararg=vararg,
-                         varkws=varkws, is_lambda=is_lambda)
+                         varkws=varkws, is_lambda=is_lambda,
+                         posonly=posonly, kwonly=kwonly,
+                         kwdefaults=kwdefaults)
 
         if is_lambda:
             return proc
