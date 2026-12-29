@@ -958,6 +958,7 @@ class Interpreter:
                             htype = tuple(htypes)
                     if htype is None or issubclass(e_type, htype):
                         self.error = []
+                        self.error_msg = None
                         self._interrupt = None
                         if hnd.name is not None:
                             self.symtable[hnd.name] = e_value
