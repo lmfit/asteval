@@ -580,7 +580,8 @@ class Procedure:
 
     def __init__(self, name, interp, doc=None, lineno=None,
                  body=None, text=None, args=None, kwargs=None,
-                 vararg=None, varkws=None, is_lambda=False):
+                 vararg=None, varkws=None, is_lambda=False,
+                 posonly=(), kwonly=(), kwdefaults=None):
         """TODO: docstring in public method."""
         self.__ininit__ = True
         self.name = name
@@ -593,6 +594,9 @@ class Procedure:
         self.__kwargs__ = kwargs
         self.__vararg__ = vararg
         self.__varkws__ = varkws
+        self.__posonly__ = posonly
+        self.__kwonly__ = kwonly
+        self.__kwdefaults__ = kwdefaults or {}
         self.lineno = lineno
         self.__text__ = text
         self.__is_lambda__ = is_lambda
@@ -640,8 +644,20 @@ class Procedure:
             _kw = [f"{k}={v}" for k, v in self.__kwargs__]
             sig = f"{sig}{', '.join(_kw)}"
 
-            if self.__varkws__ is not None:
-                sig = f"{sig}, **{self.__varkws__}"
+        if len(self.__kwonly__) > 0:
+            _kwonly = [f"{k}={self.__kwdefaults__[k]}"
+                       if k in self.__kwdefaults__ else k
+                       for k in self.__kwonly__]
+            if self.__vararg__ is None:
+                _kwonly.insert(0, '*')
+            if len(sig) > 0:
+                sig = f"{sig}, "
+            sig = f"{sig}{', '.join(_kwonly)}"
+
+        if self.__varkws__ is not None:
+            if len(sig) > 0:
+                sig = f"{sig}, "
+            sig = f"{sig}**{self.__varkws__}"
         return f"{self.name}({sig})"
 
     def __call__(self, *args, **kwargs):
@@ -659,6 +675,20 @@ class Procedure:
             symlocals._searchgroups = list(sargs.keys())
         else:
             symlocals = {}
+
+        # keyword-only values never fill positional parameters
+        kwonly = {}
+        for name in self.__kwonly__:
+            if name in kwargs:
+                kwonly[name] = kwargs.pop(name)
+            elif name in self.__kwdefaults__:
+                kwonly[name] = self.__kwdefaults__[name]
+            else:
+                msg = f"{self.name}() missing keyword-only argument '{name}'"
+                self.__raise_exc__(None, exc=TypeError, msg=msg)
+        # positional-only names passed by keyword can only go to **kwargs
+        extra = {name: kwargs.pop(name) for name in self.__posonly__
+                 if name in kwargs}
 
         args = list(args)
         nargs = len(args)
@@ -702,11 +732,14 @@ class Procedure:
         try:
             if self.__vararg__ is not None:
                 symlocals[self.__vararg__] = tuple(args)
+            for key, val in kwonly.items():
+                symlocals[key] = val
 
             for key, val in self.__kwargs__:
                 if key in kwargs:
                     val = kwargs.pop(key)
                 symlocals[key] = val
+            kwargs.update(extra)
 
             if self.__varkws__ is not None:
                 symlocals[self.__varkws__] = kwargs
