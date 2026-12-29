@@ -1030,6 +1030,68 @@ def test_raise(nested):
     check_error(interp, 'NameError', 'bob')
 
 @pytest.mark.parametrize("nested", [False, True])
+def test_bare_raise(nested):
+    """test raise without an exception in an except clause"""
+    interp = make_interpreter(nested_symtable=nested)
+    interp(textwrap.dedent("""
+            try:
+                x = 1/0
+            except ZeroDivisionError:
+                raise
+            """))
+    check_error(interp, 'ZeroDivisionError', 'division by zero')
+
+    interp(textwrap.dedent("""
+            def convert(val):
+                try:
+                    return int(val)
+                except ValueError:
+                    try:
+                        {}['key']
+                    except KeyError:
+                        pass
+                    if val == 'b':
+                        raise
+                    return -1
+
+            out = []
+            for val in ('1', 'a', 'b'):
+                try:
+                    out.append(convert(val))
+                except ValueError as err:
+                    out.append('invalid literal' in str(err))
+            """))
+    assert len(interp.error) == 0
+    isvalue(interp, 'out', [1, -1, True])
+
+    interp(textwrap.dedent("""
+            try:
+                try:
+                    {}['key']
+                except KeyError:
+                    raise
+            except KeyError as err:
+                msg = str(err)
+            """))
+    assert len(interp.error) == 0
+    isvalue(interp, 'msg', "'key'")
+
+    interp("raise")
+    check_error(interp, 'RuntimeError', 'No active exception to reraise')
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_raise_from(nested):
+    """test raise with a cause"""
+    interp = make_interpreter(nested_symtable=nested)
+    interp(textwrap.dedent("""
+            try:
+                x = 1/0
+            except ZeroDivisionError as err:
+                raise ValueError('bad x') from err
+            """))
+    check_error(interp, 'ValueError', 'bad x: division by zero')
+
+@pytest.mark.parametrize("nested", [False, True])
 def test_dict_unpacking(nested):
     """test "**" in a dict literal"""
     interp = make_interpreter(nested_symtable=nested)
