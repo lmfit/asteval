@@ -148,6 +148,7 @@ class Interpreter:
         symtable['print'] = self._printer
         self.symtable = symtable
         self._interrupt = None
+        self._handled = []  # exceptions being handled by except clauses
         self.error = []
         self.error_msg = None
         self.expr = None
@@ -942,8 +943,12 @@ class Interpreter:
                         self._interrupt = None
                         if hnd.name is not None:
                             self.symtable[hnd.name] = e_value
-                        for tline in hnd.body:
-                            self.run(tline)
+                        self._handled.append(e_value)
+                        try:
+                            for tline in hnd.body:
+                                self.run(tline)
+                        finally:
+                            self._handled.pop()
                         break
                 break
         if no_errors and hasattr(node, 'orelse'):
@@ -968,16 +973,23 @@ class Interpreter:
         """Raise statement: note difference for python 2 and 3."""
         excnode = node.exc
         msgnode = node.cause
-        out = self.run(excnode)
+        if excnode is not None:
+            out = self.run(excnode)
+        elif len(self._handled) > 0:  # bare "raise" in an except clause
+            out = self._handled[-1]
+            self.error_msg = None  # use the message of this exception
+        else:
+            self.raise_exception(node, exc=RuntimeError,
+                                 msg='No active exception to reraise')
         if isinstance(out, type) and issubclass(out, Exception):
             out = out()  # "raise ValueError" is "raise ValueError()"
         try:
             msg = ' '.join(out.args)
         except TypeError:
-            msg = ' '
+            msg = str(out)
         msg2 = self.run(msgnode)
         if msg2 not in (None, 'None'):
-            msg = f"{msg:s}: {msg2:s}"
+            msg = f"{msg}: {msg2}"
         # Prevent KeyboardInterrupt, SystemExit, GeneratorExit from escaping the sandbox
         if issubclass(out.__class__, Exception):
             self.raise_exception(None, exc=out.__class__, msg=msg, expr='')
