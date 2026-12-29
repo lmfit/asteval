@@ -1030,6 +1030,17 @@ def test_raise(nested):
     check_error(interp, 'NameError', 'bob')
 
 @pytest.mark.parametrize("nested", [False, True])
+def test_dict_unpacking(nested):
+    """test "**" in a dict literal"""
+    interp = make_interpreter(nested_symtable=nested)
+    interp("a = {'x': 1, 'y': 2}")
+    interp("b = {'y': 0, **a, 'z': 3, **{'x': 9}}")
+    isvalue(interp, 'b', {'x': 9, 'y': 2, 'z': 3})
+
+    interp("c = {**[('x', 1)]}")
+    check_error(interp, 'TypeError')
+
+@pytest.mark.parametrize("nested", [False, True])
 def test_tryexcept_tuple(nested):
     """test except clause with a tuple of exception types"""
     interp = make_interpreter(nested_symtable=nested)
