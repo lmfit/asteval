@@ -1980,6 +1980,37 @@ def test_naming_exceptions(nested):
     assert len(interp.error) == 0
 
 @pytest.mark.parametrize("nested", [False, True])
+def test_keyword_and_positional_only_args(nested):
+    """arguments after '*' and before '/' in a function definition"""
+    interp = make_interpreter(nested_symtable=nested)
+
+    interp(textwrap.dedent("""
+    def f(a, /, b=2, *, c, d=4):
+        return [a, b, c, d]
+    def g(a, /, **kw):
+        return [a, kw]
+    def h(*args, key=None):
+        return [args, key]
+    r1 = f(1, c=3)
+    r2 = f(1, b=5, c=3, d=6)
+    r3 = g(1, a=2)
+    r4 = h(1, 2, key=3)
+    r5 = (lambda x, *, y=1: x + y)(1, y=2)
+    """))
+    check_error(interp, None)
+    assert interp.symtable['r1'] == [1, 2, 3, 4]
+    assert interp.symtable['r2'] == [1, 5, 3, 6]
+    assert interp.symtable['r3'] == [1, {'a': 2}]
+    assert interp.symtable['r4'] == [(1, 2), 3]
+    assert interp.symtable['r5'] == 3
+
+    for bad in ('f(1)', 'f(1, 2, 3)', 'f(a=1, c=3)'):
+        interp.error = []
+        interp(bad, show_errors=False)
+        check_error(interp, 'TypeError')
+
+
+@pytest.mark.parametrize("nested", [False, True])
 def test_augassign(nested):
     """test augassin """
     interp = make_interpreter(nested_symtable=nested)
@@ -1997,6 +2028,32 @@ def test_augassign(nested):
     isnear(interp, "x", 18)
     isnear(interp, "y", 3.30)
     isnear(interp, "t", 24.8)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_augassign_inplace(nested):
+    """augmented assignment changes a mutable object in place"""
+    interp = make_interpreter(nested_symtable=nested)
+
+    interp(textwrap.dedent("""
+    a = [1]
+    b = a
+    a += [2]
+    d = {'k': [1]}
+    inner = d['k']
+    d['k'] *= 2
+    s = {1}
+    t = s
+    s |= {2}
+    u = (1,)
+    v = u
+    u += (2,)
+    """))
+    check_error(interp, None)
+    assert interp.symtable['b'] == [1, 2]
+    assert interp.symtable['inner'] == [1, 1]
+    assert interp.symtable['t'] == {1, 2}
+    assert interp.symtable['v'] == (1,)
 
 
 @pytest.mark.parametrize("nested", [False, True])
@@ -2260,6 +2317,21 @@ def test_tryexcept_raise(nested):
                 pass
             """))
     check_error(interp, 'ValueError')
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_tryexcept_message_per_error(nested):
+    """test that each caught exception has its own message"""
+    interp = make_interpreter(nested_symtable=nested)
+    interp(textwrap.dedent("""
+            x = []
+            for val in ('a', 'b'):
+                try:
+                    int(val)
+                except ValueError as err:
+                    x.append(str(err).split(': ')[-1])
+            """))
+    assert len(interp.error) == 0
+    isvalue(interp, 'x', ["'a'", "'b'"])
 
 if __name__ == '__main__':
     pytest.main(['-v', '-x', '-s'])
