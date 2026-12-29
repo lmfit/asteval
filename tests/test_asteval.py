@@ -2199,5 +2199,20 @@ def test_tryexcept_raise(nested):
             """))
     check_error(interp, 'ValueError')
 
+@pytest.mark.parametrize("nested", [False, True])
+def test_tryexcept_message_per_error(nested):
+    """test that each caught exception has its own message"""
+    interp = make_interpreter(nested_symtable=nested)
+    interp(textwrap.dedent("""
+            x = []
+            for val in ('a', 'b'):
+                try:
+                    int(val)
+                except ValueError as err:
+                    x.append(str(err).split(': ')[-1])
+            """))
+    assert len(interp.error) == 0
+    isvalue(interp, 'x', ["'a'", "'b'"])
+
 if __name__ == '__main__':
     pytest.main(['-v', '-x', '-s'])
