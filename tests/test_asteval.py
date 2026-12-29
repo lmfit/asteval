@@ -2173,5 +2173,31 @@ def test_return_and_interrupt_in_else_and_finally(nested):
     assert interp.symtable['brk'] == [0, 1]
 
 
+@pytest.mark.parametrize("nested", [False, True])
+def test_tryexcept_raise(nested):
+    """test that except catches a raise statement"""
+    interp = make_interpreter(nested_symtable=nested)
+    interp(textwrap.dedent("""
+            x = []
+            try:
+                raise ValueError('a')
+            except ValueError as err:
+                x.append(str(err))
+            try:
+                raise KeyError
+            except LookupError:
+                x.append('class')
+            """))
+    assert len(interp.error) == 0
+    isvalue(interp, 'x', ['a', 'class'])
+
+    interp(textwrap.dedent("""
+            try:
+                raise ValueError('b')
+            except KeyError:
+                pass
+            """))
+    check_error(interp, 'ValueError')
+
 if __name__ == '__main__':
     pytest.main(['-v', '-x', '-s'])
