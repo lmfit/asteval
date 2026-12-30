@@ -714,17 +714,22 @@ class Procedure:
                     self.__raise_exc__(None, exc=TypeError, msg=msg,
                                       lineno=self.lineno)
 
-        # check more args given than expected, varargs not given
-        if nargs > nargs_expected and self.__vararg__ is None:
-            if nargs - nargs_expected > len(self.__kwargs__):
+        # positional values fill defaults first, then *args
+        if nargs > nargs_expected:
+            surplus = args[nargs_expected:]
+            if len(surplus) > len(self.__kwargs__) and self.__vararg__ is None:
                 msg = f"too many arguments for {self.name}() expected at most"
                 msg = f"{msg} {len(self.__kwargs__)+nargs_expected}, got {nargs}"
                 self.__raise_exc__(None, exc=TypeError, msg=msg)
 
-            for i, xarg in enumerate(args[nargs_expected:]):
-                kw_name = self.__kwargs__[i][0]
-                if kw_name not in kwargs:
-                    kwargs[kw_name] = xarg
+            for (kw_name, _), xarg in zip(self.__kwargs__, surplus):
+                if kw_name in kwargs:
+                    msg = "multiple values for keyword argument"
+                    msg = f"{msg} '{kw_name}' in Procedure {self.name}"
+                    self.__raise_exc__(None, exc=TypeError, msg=msg,
+                                       lineno=self.lineno)
+                kwargs[kw_name] = xarg
+            args = args[:nargs_expected] + surplus[len(self.__kwargs__):]
 
         for argname in self.__argnames__:
             symlocals[argname] = args.pop(0)
