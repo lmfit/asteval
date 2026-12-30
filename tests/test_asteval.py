@@ -390,6 +390,27 @@ def test_assert(nested):
     interp('assert n==7, "no match"')
     check_error(interp, 'AssertionError', 'no match')
 
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("message, expected", [
+    ("f'n is {n}'", 'n is 6'),
+    ("text", 'no match'),
+    ("'no ' + 'match'", 'no match'),
+])
+def test_assert_message_expression(nested, message, expected):
+    """Test assert messages that are not constants."""
+    interp = make_interpreter(nested_symtable=nested)
+    interp(textwrap.dedent(f"""
+        n = 6
+        text = 'no match'
+        try:
+            assert n == 7, {message}
+        except AssertionError as err:
+            caught = str(err)
+        assert n == 6, undefined_name
+        """), raise_errors=True)
+    assert interp.symtable['caught'] == expected
+
 @pytest.mark.parametrize("nested", [False, True])
 def test_for(nested):
     """for loops"""
@@ -1028,6 +1049,71 @@ def test_raise(nested):
     interp = make_interpreter(nested_symtable=nested)
     interp("raise NameError('bob')")
     check_error(interp, 'NameError', 'bob')
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_finally_after_error(nested):
+    """a finally block runs when no except clause handles the error"""
+    interp = make_interpreter(nested_symtable=nested)
+    interp(textwrap.dedent("""
+        out = []
+        try:
+            try:
+                1/0
+            finally:
+                out.append('no handler')
+        except ZeroDivisionError as exc:
+            out.append(str(exc))
+        try:
+            try:
+                1/0
+            except KeyError:
+                out.append('not reached')
+            finally:
+                out.append('other handler')
+        except ZeroDivisionError as exc:
+            out.append(str(exc))
+        try:
+            try:
+                1/0
+            except ZeroDivisionError:
+                raise ValueError('from except')
+            finally:
+                out.append('error in except')
+        except ValueError as exc:
+            out.append(str(exc))
+        try:
+            try:
+                1/0
+            finally:
+                raise ValueError('from finally')
+        except ValueError as exc:
+            out.append(str(exc))
+
+        def func():
+            try:
+                1/0
+            finally:
+                return 'returned'
+        out.append(func())
+    """))
+    assert len(interp.error) == 0
+    isvalue(interp, 'out', ['no handler', 'division by zero',
+                            'other handler', 'division by zero',
+                            'error in except', 'from except',
+                            'from finally', 'returned'])
+
+    # without an outer try, the error is still reported
+    interp(textwrap.dedent("""
+        cleanup = False
+        try:
+            1/0
+        finally:
+            cleanup = True
+        cleanup = 'not reached'
+    """))
+    isvalue(interp, 'cleanup', True)
+    check_error(interp, 'ZeroDivisionError', 'division by zero')
+
 
 @pytest.mark.parametrize("nested", [False, True])
 def test_bare_raise(nested):

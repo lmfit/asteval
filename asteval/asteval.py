@@ -503,8 +503,7 @@ class Interpreter:
     def on_assert(self, node):    # ('test', 'msg')
         """Assert statement."""
         if not self.run(node.test):
-            msg = node.msg.value if node.msg else ""
-            # msg = node.msg.s if node.msg else ""
+            msg = self.run(node.msg) if node.msg else ""
             self.raise_exception(node, exc=AssertionError, msg=msg)
         return True
 
@@ -940,6 +939,29 @@ class Interpreter:
 
     def on_try(self, node):    # ('body', 'handlers', 'orelse', 'finalbody')
         """Try/except/else/finally blocks."""
+        pending = None
+        try:
+            self._run_try_except_else(node)
+        except Exception as exc:  # raised in an except or else block
+            pending = exc
+        if len(node.finalbody) > 0:
+            # save errors and interrupt/return so that the finally block can run
+            saved = self.error, self.error_msg, self.retval, self._interrupt
+            self.error, self.error_msg = [], None
+            self.retval = self._interrupt = None
+            for tnode in node.finalbody:
+                self.run(tnode)
+            # an error or return/break/continue in the finally block
+            # replaces the saved one
+            if (len(self.error) > 0 or self.retval is not None or
+                self._interrupt is not None):
+                return
+            self.error, self.error_msg, self.retval, self._interrupt = saved
+        if pending is not None:
+            raise pending
+
+    def _run_try_except_else(self, node):
+        """run the try block, and the except or else block that follows it"""
         no_errors = True
         for tnode in node.body:
             out = self.run(tnode, with_raise=False)
@@ -974,20 +996,6 @@ class Interpreter:
         if no_errors and hasattr(node, 'orelse'):
             for tnode in node.orelse:
                 self.run(tnode)
-
-        # save interrupt/return so that the finally block can run
-        try_retval = self.retval
-        try_interrupt = self._interrupt
-        self.retval = self._interrupt = None
-
-        if hasattr(node, 'finalbody'):
-            for tnode in node.finalbody:
-                self.run(tnode)
-        # a return/break/continue in the finally block replaces the saved one
-        if self.retval is None and self._interrupt is None:
-            self.retval = try_retval
-            self._interrupt = try_interrupt
-        return
 
     def on_raise(self, node):    # ('type', 'inst', 'tback')
         """Raise statement: note difference for python 2 and 3."""
