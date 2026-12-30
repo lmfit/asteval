@@ -390,6 +390,27 @@ def test_assert(nested):
     interp('assert n==7, "no match"')
     check_error(interp, 'AssertionError', 'no match')
 
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("message, expected", [
+    ("f'n is {n}'", 'n is 6'),
+    ("text", 'no match'),
+    ("'no ' + 'match'", 'no match'),
+])
+def test_assert_message_expression(nested, message, expected):
+    """Test assert messages that are not constants."""
+    interp = make_interpreter(nested_symtable=nested)
+    interp(textwrap.dedent(f"""
+        n = 6
+        text = 'no match'
+        try:
+            assert n == 7, {message}
+        except AssertionError as err:
+            caught = str(err)
+        assert n == 6, undefined_name
+        """), raise_errors=True)
+    assert interp.symtable['caught'] == expected
+
 @pytest.mark.parametrize("nested", [False, True])
 def test_for(nested):
     """for loops"""
