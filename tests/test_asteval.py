@@ -991,6 +991,44 @@ def test_comprehension_no_leak(nested):
     isvalue(interp, 'j', 42)
 
 @pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("expr", ["[1/i for i in (1, 0)]",
+                                  "{1/i for i in (1, 0)}",
+                                  "{i: 1/i for i in (1, 0)}"])
+def test_comprehension_no_leak_after_error(nested, expr):
+    """Verify that loop variables do not leak if the comprehension fails."""
+    interp = make_interpreter(nested_symtable=nested)
+    for setup in ('', "i = 'outer'"):
+        interp(textwrap.dedent(f"""
+            caught = False
+            {setup}
+            try:
+                {expr}
+            except ZeroDivisionError:
+                caught = True
+            """))
+        assert len(interp.error) == 0
+        isvalue(interp, 'caught', True)
+        if setup:
+            isvalue(interp, 'i', 'outer')
+        else:
+            assert 'i' not in interp.symtable
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("expr", ["[i for i in (1, 2)]",
+                                  "{i for i in (1, 2)}",
+                                  "{i: i for i in (1, 2)}"])
+def test_comprehension_keeps_shadowed_object(nested, expr):
+    """Verify that a symbol shadowed in a comprehension stays the same object."""
+    interp = make_interpreter(nested_symtable=nested)
+    for value in ([1], (n for n in range(3))):  # a generator cannot be copied
+        interp.symtable['i'] = value
+        interp(f"x = {expr}")
+        assert len(interp.error) == 0
+        assert interp.symtable['i'] is value
+
+
+@pytest.mark.parametrize("nested", [False, True])
 def test_ifexp(nested):
     """test if expressions"""
     interp = make_interpreter(nested_symtable=nested)
