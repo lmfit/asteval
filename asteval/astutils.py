@@ -27,6 +27,8 @@ builtins = __builtins__
 if not isinstance(builtins, dict):
     builtins = builtins.__dict__
 
+_PYTHON_POW = builtins['pow']
+
 try:
     import numpy
     numpy_version = numpy.version.version.split('.', 2)
@@ -219,12 +221,18 @@ def is_hashable(obj):
 
 # Safe versions of functions to prevent denial of service issues
 
-def safe_pow(base, exp):
-    """safe version of pow"""
+def safe_pow(base, exp, mod=None):
+    """safe version of pow, including Python's optional modulus argument"""
     if ((isinstance(exp, numbers.Number) and exp > MAX_EXPONENT) or
         (numpy is not None and isinstance(exp, numpy.ndarray) and (numpy.nanmax(exp) > MAX_EXPONENT))):
         raise RuntimeError(f"Invalid exponent, max exponent is {MAX_EXPONENT}")
-    return base ** exp
+    if mod is None:
+        return base ** exp
+    return _PYTHON_POW(base, exp, mod)
+
+
+# expose the guarded builtin pow (3-arg modular exponentiation), not math.pow
+BUILTINS_TABLE['pow'] = safe_pow
 
 
 def safe_mult(arg1, arg2):
@@ -566,6 +574,9 @@ def make_symbol_table(use_numpy=True, nested=False, top=True,  **kws):
         symtable._searchgroups = ('math',)
     else:
         symtable.update(math_functions)
+        # math.pow was copied into the flat table above; keep the guarded
+        # builtin pow available as `pow` (3-arg modular exponentiation).
+        symtable['pow'] = BUILTINS_TABLE['pow']
     symtable.update(**kws)
     return symtable
 
