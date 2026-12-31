@@ -47,7 +47,7 @@ from sys import exc_info, stderr, stdout
 from .astutils import (numpy, ExceptionHolder, ReturnedNone, Empty,
                        make_symbol_table, op2func, safe_getattr, safe_setattr,
                        safe_format, valid_symbol_name, is_hashable, Procedure,
-                       MAX_STR_LEN)
+                       MAX_STR_LEN, MINIMAL_CONFIG, DEFAULT_CONFIG)
 
 # augmented assignments that change a mutable value in place.  '**=' and '<<='
 # are not listed: they keep the size limits of the safe operators.
@@ -70,16 +70,6 @@ ALL_NODES = ['arg', 'assert', 'assign', 'attribute', 'augassign',
              'unaryop', 'while', 'with', 'formattedvalue',
              'joinedstr']
 
-
-MINIMAL_CONFIG = {'import': False, 'importfrom': False}
-DEFAULT_CONFIG = {'import': False, 'importfrom': False}
-
-for _tnode in ('assert', 'augassign', 'delete', 'if', 'ifexp', 'for',
-               'formattedvalue', 'functiondef', 'print', 'raise',
-               'lambda', 'listcomp', 'dictcomp', 'setcomp', 'try',
-               'while', 'with'):
-    MINIMAL_CONFIG[_tnode] = False
-    DEFAULT_CONFIG[_tnode] = True
 
 NORAISE = 'asteval will not raise'
 
@@ -140,11 +130,11 @@ class Interpreter:
             for key, val in kws.items():
                 if key.startswith('no_'):
                     node = key[3:]
-                    if node in ALL_NODES:
+                    if node in ALL_NODES + ['getattr', 'setattr']:
                         self.config[node] = not val
                 elif key.startswith('with_'):
                     node = key[5:]
-                    if node in ALL_NODES:
+                    if node in ALL_NODES + ['getattr', 'setattr']:
                         self.config[node] = val
 
         self.writer = writer or stdout
@@ -154,7 +144,9 @@ class Interpreter:
         self.use_numpy = numpy is not None and use_numpy
         if symtable is None:
             symtable = make_symbol_table(nested=nested_symtable,
-                                         use_numpy=self.use_numpy, **user_symbols)
+                                         config=self.config,
+                                         use_numpy=self.use_numpy,
+                                         **user_symbols)
 
         symtable['print'] = self._printer
         self.symtable = symtable
@@ -291,7 +283,7 @@ class Interpreter:
         except Exception:
             self.raise_exception(None, exc=RuntimeError, expr=text)
         except (KeyboardInterrupt, SystemExit, GeneratorExit) as exc:
-            self.raise_exception(None, exc=RuntimeError, msg=f"{NORAISE} {exc.__name__}")
+            self.raise_exception(None, exc=RuntimeError, msg=f"{NORAISE} {type(exc).__name__}")
 
         out = ast.fix_missing_locations(out)
         return out
@@ -337,7 +329,7 @@ class Interpreter:
             if with_raise and self.expr is not None:
                 self.raise_exception(node, expr=self.expr)
         except (KeyboardInterrupt, SystemExit, GeneratorExit) as exc:
-            self.raise_exception(node, exc=RuntimeError, msg=f"{NORAISE} {exc.__name__}")
+            self.raise_exception(node, exc=RuntimeError, msg=f"{NORAISE} {type(exc).__name__}")
         # avoid too many repeated error messages (yes, this needs to be "2")
         if len(self.error) > 2:
             self._remove_duplicate_errors()
@@ -376,7 +368,7 @@ class Interpreter:
                     print(errmsg, file=self.err_writer)
                 return
             except (KeyboardInterrupt, SystemExit, GeneratorExit) as exc:
-                self.raise_exception(node, exc=RuntimeError, msg=f"{NORAISE} {exc.__name__}")
+                self.raise_exception(node, exc=RuntimeError, msg=f"{NORAISE} {type(exc).__name__}")
 
         else:
             node = expr
@@ -389,7 +381,7 @@ class Interpreter:
                     errmsg = self.error[-1].get_error()[1]
                 print(errmsg, file=self.err_writer)
         except (KeyboardInterrupt, SystemExit, GeneratorExit) as exc:
-            self.raise_exception(node, exc=RuntimeError, msg=f"{NORAISE} {exc.__name__}")
+            self.raise_exception(node, exc=RuntimeError, msg=f"{NORAISE} {type(exc).__name__}")
 
         if raise_errors and len(self.error) > 0:
             self._remove_duplicate_errors()
@@ -441,7 +433,7 @@ class Interpreter:
             except Exception:
                 self.raise_exception(None, exc=ImportError, msg='Import Error')
             except (KeyboardInterrupt, SystemExit, GeneratorExit) as exc:
-                self.raise_exception(None, exc=RuntimeError, msg=f"{NORAISE} {exc.__name__}")
+                self.raise_exception(None, exc=RuntimeError, msg=f"{NORAISE} {type(exc).__name__}")
 
         if fromlist is None:
             if asname is not None:
@@ -688,42 +680,28 @@ class Interpreter:
         for tnode in node.targets:
             if tnode.ctx.__class__ != ast.Del:
                 break
-            children = []
-            while tnode.__class__ == ast.Attribute:
-                children.append(tnode.attr)
-                tnode = tnode.value
-            if (tnode.__class__ == ast.Name and
-                tnode.id not in self.readonly_symbols):
-                children.append(tnode.id)
-                children.reverse()
-                self.symtable.pop('.'.join(children))
+            # find the name at the root of the target, to protect readonly symbols
+            root = tnode
+            while root.__class__ in (ast.Attribute, ast.Subscript):
+                root = root.value
+            if root.__class__ == ast.Name and root.id in self.readonly_symbols:
+                continue
+
+            if tnode.__class__ == ast.Name:
+                self.symtable.pop(tnode.id)
+            elif tnode.__class__ == ast.Attribute:
+                obj = self.run(tnode.value)
+                if isinstance(obj, dict) and tnode.attr in obj:
+                    del obj[tnode.attr]
+                else:
+                    delattr(obj, tnode.attr)
             elif tnode.__class__ == ast.Subscript:
                 nslice = self.run(tnode.slice)
-                children = []
-                tnode = tnode.value
-                while tnode.__class__ == ast.Attribute:
-                    children.append(tnode.attr)
-                    tnode = tnode.value
-                if (tnode.__class__ == ast.Name and
-                    tnode.id not in self.readonly_symbols):
-                    children.append(tnode.id)
-                    children.reverse()
-                    sname = '.'.join(children)
-                    val = self.run(sname)
-                    # del val[nslice]
-                    if is_hashable(nslice) or isinstance(nslice, slice):
-                        del val[nslice]
-                    else:
-                        errmsg = f"unhashable type {type(nslice)}"
-                        self.raise_exception(node.slice, exc=TypeError,
-                                             msg=errmsg)
-                    if len(children) == 1:
-                        self.symtable[sname] = val
-                    else:
-                        child = self.symtable[children[0]]
-                        for cname in children[1:-1]:
-                            child = child[cname]
-                        setattr(child, children[-1], val)
+                if not (is_hashable(nslice) or isinstance(nslice, slice)):
+                    errmsg = f"unhashable type {type(nslice)}"
+                    self.raise_exception(tnode.slice, exc=TypeError,
+                                         msg=errmsg)
+                del self.run(tnode.value)[nslice]
 
     def on_unaryop(self, node):    # ('op', 'operand')
         """Unary operator."""
@@ -1073,7 +1051,7 @@ class Interpreter:
             msg = f"{msg} and kwargs {keywords}: {ex}"
             self.raise_exception(node, msg=msg)
         except (KeyboardInterrupt, SystemExit, GeneratorExit) as exc:
-            self.raise_exception(node, exc=RuntimeError, msg=f"{NORAISE} {exc.__name__}")
+            self.raise_exception(node, exc=RuntimeError, msg=f"{NORAISE} {type(exc).__name__}")
         finally:
             if isinstance(func, Procedure):
                 self._calldepth -= 1
