@@ -5,6 +5,7 @@ utility functions for asteval
    The University of Chicago
 """
 import ast
+import inspect
 import io
 import math
 import numbers
@@ -22,10 +23,6 @@ except ImportError:
     # some embedded systems may not have ctypes installed --
     # we need it only to exclude access when it is installed
     ctypes = None
-
-builtins = __builtins__
-if not isinstance(builtins, dict):
-    builtins = builtins.__dict__
 
 try:
     import numpy
@@ -82,28 +79,29 @@ if ctypes is not None:
     UNSAFE_MODULES.append(ctypes)
 
 # inherit these from python's __builtins__
-FROM_PY = ('ArithmeticError', 'AssertionError', 'AttributeError',
-           'BaseException', 'BufferError', 'BytesWarning',
-           'DeprecationWarning', 'EOFError', 'EnvironmentError',
-           'Exception', 'False', 'FloatingPointError',
-           'IOError', 'ImportError', 'ImportWarning', 'IndentationError',
-           'IndexError', 'KeyError', 'KeyboardInterrupt', 'LookupError',
-           'MemoryError', 'NameError', 'None',
-           'NotImplementedError', 'OSError', 'OverflowError',
-           'ReferenceError', 'RuntimeError', 'RuntimeWarning',
-           'StopIteration', 'SyntaxError', 'SyntaxWarning', 'SystemError',
-           'True', 'TypeError', 'UnboundLocalError',
-           'UnicodeDecodeError', 'UnicodeEncodeError', 'UnicodeError',
-           'UnicodeTranslateError', 'UnicodeWarning', 'ValueError',
-           'Warning', 'ZeroDivisionError', 'abs', 'all', 'any', 'bin',
-           'bool', 'bytearray', 'bytes', 'chr', 'complex', 'dict', 'dir',
-           'divmod', 'enumerate', 'filter', 'float', 'format', 'frozenset',
-           'hash', 'hex', 'id', 'int', 'isinstance', 'len', 'list', 'map',
-           'max', 'min', 'oct', 'ord', 'pow', 'range', 'repr',
-           'reversed', 'round', 'set', 'slice', 'sorted', 'str', 'sum',
-           'tuple', 'zip')
+FROM_PY_EXCEPTIONS = ('ArithmeticError', 'AssertionError', 'AttributeError',
+                     'BaseException', 'BufferError', 'BytesWarning',
+                     'DeprecationWarning', 'EOFError', 'EnvironmentError',
+                     'Exception', 'FloatingPointError', 'IOError',
+                     'ImportError', 'ImportWarning', 'IndentationError',
+                     'IndexError', 'KeyError', 'KeyboardInterrupt',
+                     'LookupError', 'MemoryError', 'NameError',
+                     'NotImplementedError', 'OSError', 'OverflowError',
+                     'ReferenceError', 'RuntimeError', 'RuntimeWarning',
+                     'StopIteration', 'SyntaxError', 'SyntaxWarning',
+                     'SystemError', 'TypeError', 'UnboundLocalError',
+                     'UnicodeDecodeError', 'UnicodeEncodeError', 'UnicodeError',
+                     'UnicodeTranslateError', 'UnicodeWarning', 'ValueError',
+                     'Warning', 'ZeroDivisionError')
 
-BUILTINS_TABLE = {sym: builtins[sym] for sym in FROM_PY if sym in builtins}
+# inherit these from python's __builtins__
+FROM_PY_BUILTINS = ('True', 'False', 'None', 'abs', 'all', 'any', 'bin',
+                    'bool', 'bytearray', 'bytes', 'chr', 'complex', 'dict',
+                    'dir', 'divmod', 'enumerate', 'filter', 'float', 'format',
+                    'frozenset', 'hash', 'hex', 'id', 'int', 'isinstance',
+                    'len', 'list', 'map', 'max', 'min', 'oct', 'ord', 'pow',
+                    'range', 'repr', 'reversed', 'round', 'set', 'slice',
+                    'sorted', 'str', 'sum', 'tuple', 'zip')
 
 # inherit these from python's math
 FROM_MATH = ('acos', 'acosh', 'asin', 'asinh', 'atan', 'atan2', 'atanh',
@@ -113,56 +111,54 @@ FROM_MATH = ('acos', 'acosh', 'asin', 'asinh', 'atan', 'atan2', 'atanh',
              'modf', 'pi', 'pow', 'radians', 'sin', 'sinh', 'sqrt', 'tan',
              'tanh', 'trunc')
 
-MATH_TABLE = {sym: getattr(math, sym) for sym in FROM_MATH if hasattr(math, sym)}
 
 FROM_NUMPY = ('abs', 'add', 'all', 'amax', 'amin', 'angle', 'any', 'append',
-    'arange', 'arccos', 'arccosh', 'arcsin', 'arcsinh', 'arctan', 'arctan2',
-    'arctanh', 'argmax', 'argmin', 'argsort', 'argwhere', 'around', 'array',
-    'asarray', 'atleast_1d', 'atleast_2d', 'atleast_3d', 'average', 'bartlett',
-    'bitwise_and', 'bitwise_not', 'bitwise_or', 'bitwise_xor', 'blackman',
-    'broadcast', 'ceil', 'choose', 'clip', 'column_stack', 'common_type',
-    'complex128', 'compress', 'concatenate', 'conjugate', 'convolve',
-    'copysign', 'corrcoef', 'correlate', 'cos', 'cosh', 'cov', 'cross',
-    'cumprod', 'cumsum', 'datetime_data', 'deg2rad', 'degrees', 'delete',
-    'diag', 'diag_indices', 'diag_indices_from', 'diagflat', 'diagonal',
-    'diff', 'digitize', 'divide', 'dot', 'dsplit', 'dstack', 'dtype', 'e',
-    'ediff1d', 'empty', 'empty_like', 'equal', 'exp', 'exp2', 'expand_dims',
-    'expm1', 'extract', 'eye', 'fabs', 'fill_diagonal', 'finfo', 'fix',
-    'flatiter', 'flatnonzero', 'fliplr', 'flipud', 'float64', 'floor',
-    'floor_divide', 'fmax', 'fmin', 'fmod', 'format_parser', 'frexp',
-    'frombuffer', 'fromfile', 'fromfunction', 'fromiter', 'frompyfunc',
-    'fromregex', 'fromstring', 'genfromtxt', 'getbufsize', 'geterr',
-    'gradient', 'greater', 'greater_equal', 'hamming', 'hanning', 'histogram',
-    'histogram2d', 'histogramdd', 'hsplit', 'hstack', 'hypot', 'i0',
-    'identity', 'iinfo', 'imag', 'indices', 'inexact', 'inf', 'info', 'inner',
-    'insert', 'int32', 'integer', 'interp', 'intersect1d', 'invert',
-    'iscomplex', 'iscomplexobj', 'isfinite', 'isinf', 'isnan', 'isneginf',
-    'isposinf', 'isreal', 'isrealobj', 'isscalar', 'iterable', 'kaiser',
-    'kron', 'ldexp', 'left_shift', 'less', 'less_equal', 'linspace',
-    'little_endian', 'loadtxt', 'log', 'log10', 'log1p', 'log2', 'logaddexp',
-    'logaddexp2', 'logical_and', 'logical_not', 'logical_or', 'logical_xor',
-    'logspace', 'longdouble', 'longlong', 'mask_indices', 'matrix', 'maximum',
-    'may_share_memory', 'mean', 'median', 'meshgrid', 'minimum',
-    'mintypecode', 'mod', 'modf', 'msort', 'multiply', 'nan', 'nan_to_num',
-    'nanargmax', 'nanargmin', 'nanmax', 'nanmin', 'nansum', 'ndarray',
-    'ndenumerate', 'ndim', 'ndindex', 'negative', 'nextafter', 'nonzero',
-    'not_equal', 'number', 'ones', 'ones_like', 'outer', 'packbits',
-    'percentile', 'pi', 'piecewise', 'place', 'poly', 'poly1d', 'polyadd',
-    'polyder', 'polydiv', 'polyint', 'polymul', 'polysub', 'polyval', 'power',
-    'prod', 'ptp', 'put', 'putmask', 'rad2deg', 'radians', 'ravel', 'real',
-    'real_if_close', 'reciprocal', 'record', 'remainder', 'repeat', 'reshape',
-    'resize', 'right_shift', 'rint', 'roll', 'rollaxis', 'roots', 'rot90',
-    'round', 'searchsorted', 'select', 'setbufsize', 'setdiff1d', 'seterr',
-    'setxor1d', 'shape', 'short', 'sign', 'signbit', 'signedinteger', 'sin',
-    'sinc', 'single', 'sinh', 'size', 'sort', 'sort_complex', 'spacing',
-    'split', 'sqrt', 'square', 'squeeze', 'std', 'subtract', 'sum', 'swapaxes',
-    'take', 'tan', 'tanh', 'tensordot', 'tile', 'trace', 'transpose', 'tri',
-    'tril', 'tril_indices', 'tril_indices_from', 'trim_zeros', 'triu',
-    'triu_indices', 'triu_indices_from', 'true_divide', 'trunc', 'ubyte',
-    'uint', 'uint32', 'union1d', 'unique', 'unravel_index', 'unsignedinteger',
-    'unwrap', 'ushort', 'vander', 'var', 'vdot', 'vectorize', 'vsplit',
-    'vstack', 'where', 'zeros', 'zeros_like')
-
+              'arange', 'arccos', 'arccosh', 'arcsin', 'arcsinh', 'arctan', 'arctan2',
+              'arctanh', 'argmax', 'argmin', 'argsort', 'argwhere', 'around', 'array',
+              'asarray', 'atleast_1d', 'atleast_2d', 'atleast_3d', 'average', 'bartlett',
+              'bitwise_and', 'bitwise_not', 'bitwise_or', 'bitwise_xor', 'blackman',
+              'broadcast', 'ceil', 'choose', 'clip', 'column_stack', 'common_type',
+              'complex128', 'compress', 'concatenate', 'conjugate', 'convolve',
+              'copysign', 'corrcoef', 'correlate', 'cos', 'cosh', 'cov', 'cross',
+              'cumprod', 'cumsum', 'datetime_data', 'deg2rad', 'degrees', 'delete',
+              'diag', 'diag_indices', 'diag_indices_from', 'diagflat', 'diagonal',
+              'diff', 'digitize', 'divide', 'dot', 'dsplit', 'dstack', 'dtype', 'e',
+              'ediff1d', 'empty', 'empty_like', 'equal', 'exp', 'exp2', 'expand_dims',
+              'expm1', 'extract', 'eye', 'fabs', 'fill_diagonal', 'finfo', 'fix',
+              'flatiter', 'flatnonzero', 'fliplr', 'flipud', 'float64', 'floor',
+              'floor_divide', 'fmax', 'fmin', 'fmod', 'format_parser', 'frexp',
+              'frombuffer', 'fromfile', 'fromfunction', 'fromiter', 'frompyfunc',
+              'fromregex', 'fromstring', 'genfromtxt', 'getbufsize', 'geterr',
+              'gradient', 'greater', 'greater_equal', 'hamming', 'hanning', 'histogram',
+              'histogram2d', 'histogramdd', 'hsplit', 'hstack', 'hypot', 'i0',
+              'identity', 'iinfo', 'imag', 'indices', 'inexact', 'inf', 'info', 'inner',
+              'insert', 'int32', 'integer', 'interp', 'intersect1d', 'invert',
+              'iscomplex', 'iscomplexobj', 'isfinite', 'isinf', 'isnan', 'isneginf',
+              'isposinf', 'isreal', 'isrealobj', 'isscalar', 'iterable', 'kaiser',
+              'kron', 'ldexp', 'left_shift', 'less', 'less_equal', 'linspace',
+              'little_endian', 'loadtxt', 'log', 'log10', 'log1p', 'log2', 'logaddexp',
+              'logaddexp2', 'logical_and', 'logical_not', 'logical_or', 'logical_xor',
+              'logspace', 'longdouble', 'longlong', 'mask_indices', 'matrix', 'maximum',
+              'may_share_memory', 'mean', 'median', 'meshgrid', 'minimum',
+              'mintypecode', 'mod', 'modf', 'msort', 'multiply', 'nan', 'nan_to_num',
+              'nanargmax', 'nanargmin', 'nanmax', 'nanmin', 'nansum', 'ndarray',
+              'ndenumerate', 'ndim', 'ndindex', 'negative', 'nextafter', 'nonzero',
+              'not_equal', 'number', 'ones', 'ones_like', 'outer', 'packbits',
+              'percentile', 'pi', 'piecewise', 'place', 'poly', 'poly1d', 'polyadd',
+              'polyder', 'polydiv', 'polyint', 'polymul', 'polysub', 'polyval', 'power',
+              'prod', 'ptp', 'put', 'putmask', 'rad2deg', 'radians', 'ravel', 'real',
+              'real_if_close', 'reciprocal', 'record', 'remainder', 'repeat', 'reshape',
+              'resize', 'right_shift', 'rint', 'roll', 'rollaxis', 'roots', 'rot90',
+              'round', 'searchsorted', 'select', 'setbufsize', 'setdiff1d', 'seterr',
+              'setxor1d', 'shape', 'short', 'sign', 'signbit', 'signedinteger', 'sin',
+              'sinc', 'single', 'sinh', 'size', 'sort', 'sort_complex', 'spacing',
+              'split', 'sqrt', 'square', 'squeeze', 'std', 'subtract', 'sum', 'swapaxes',
+              'take', 'tan', 'tanh', 'tensordot', 'tile', 'trace', 'transpose', 'tri',
+              'tril', 'tril_indices', 'tril_indices_from', 'trim_zeros', 'triu',
+              'triu_indices', 'triu_indices_from', 'true_divide', 'trunc', 'ubyte',
+              'uint', 'uint32', 'union1d', 'unique', 'unravel_index', 'unsignedinteger',
+              'unwrap', 'ushort', 'vander', 'var', 'vdot', 'vectorize', 'vsplit',
+              'vstack', 'where', 'zeros', 'zeros_like')
 
 FROM_NUMPY_FINANCIAL = ('fv', 'ipmt', 'irr', 'mirr', 'nper', 'npv',
                         'pmt', 'ppmt', 'pv', 'rate')
@@ -171,26 +167,18 @@ NUMPY_RENAMES = {'ln': 'log', 'asin': 'arcsin', 'acos': 'arccos',
                  'atan': 'arctan', 'atan2': 'arctan2', 'atanh':
                  'arctanh', 'acosh': 'arccosh', 'asinh': 'arcsinh'}
 
-NUMPY_TABLE = {}
-if numpy is not None:
-    FROM_NUMPY = tuple(set(FROM_NUMPY))
-    FROM_NUMPY = tuple(sym for sym in FROM_NUMPY if hasattr(numpy, sym))
-    NUMPY_RENAMES = {sym: value for sym, value in NUMPY_RENAMES.items() if hasattr(numpy, value)}
-    for sym in FROM_NUMPY:
-        obj = getattr(numpy, sym, None)
-        if obj is not None:
-            NUMPY_TABLE[sym] = obj
 
-    for sname, sym in NUMPY_RENAMES.items():
-        obj = getattr(numpy, sym, None)
-        if obj is not None:
-            NUMPY_TABLE[sname] = obj
+MINIMAL_CONFIG = {'import': False, 'importfrom': False, 'setattr': False}
 
-    if numpy_financial is not None:
-        for sym in FROM_NUMPY_FINANCIAL:
-            obj = getattr(numpy_financial, sym, None)
-            if obj is not None:
-                NUMPY_TABLE[sym] = obj
+DEFAULT_CONFIG = {k: v for k, v in MINIMAL_CONFIG.items()}
+
+for _tnode in ('getattr', 'assert', 'augassign', 'delete', 'if', 'ifexp', 'for',
+               'formattedvalue', 'functiondef', 'print', 'raise',
+               'lambda', 'listcomp', 'dictcomp', 'setcomp', 'try',
+               'while', 'with'):
+    MINIMAL_CONFIG[_tnode] = False
+    DEFAULT_CONFIG[_tnode] = True
+
 
 
 def _open(filename, mode='r', buffering=-1, encoding=None):
@@ -378,6 +366,7 @@ class Empty:
         return "Empty"
 
 ReturnedNone = Empty()
+EmptyVal = Empty()
 
 class ExceptionHolder:
     """Basic exception handler."""
@@ -408,8 +397,6 @@ class ExceptionHolder:
     def get_error(self):
         """Retrieve error data."""
         exc_name = self.exc.__name__
-        if exc_name in (None, 'None'):
-            exc_name = 'UnknownError'
 
         out = []
         self.code = [f'{word}' for word  in self.text.split('\n')]
@@ -451,7 +438,7 @@ def get_ast_names(astnode):
 
 def valid_varname(name):
     "is this a valid variable name"
-    return name.isidentifier() and name not in RESERVED_WORDS
+    return name.isidentifier() # and name not in RESERVED_WORDS
 
 
 class Group(dict):
@@ -464,7 +451,8 @@ class Group(dict):
             name = hex(id(self))
         self.__name__ = name
         dict.__init__(self, **kws)
-        self._searchgroups = searchgroups
+        if searchgroups is not None:
+            self._searchgroups = searchgroups
 
     def __eq__(self, other):
         """note; this make '==' be the same as 'is' instead of
@@ -492,15 +480,15 @@ class Group(dict):
             return setattr(self, name, value)
 
     def get(self, key, default=None):
-        val = self.__getattr__(key, ReturnedNone)
+        val = getattr(self, key, EmptyVal)
         if not isinstance(val, Empty):
             return val
-        searchgroups = self._searchgroups
+        searchgroups = getattr(self, '_searchgroups', [])
         if searchgroups is not None:
             for sgroup in searchgroups:
-                grp = self.__getattr__(sgroup, None)
-                if isinstance(grp, (Group, dict)):
-                    val = grp.__getattr__(key, ReturnedNone)
+                grp = getattr(self, sgroup, None)
+                if isinstance(grp, (Group, dict)) or inspect.ismodule(grp):
+                    val = getattr(grp, key, EmptyVal)
                     if not isinstance(val, Empty):
                         return val
         return default
@@ -523,7 +511,28 @@ class Group(dict):
         return '\n'.join(html)
 
 
-def make_symbol_table(use_numpy=True, nested=False, top=True,  **kws):
+def get_numpy_symbols():
+    out = {}
+    if numpy is None:
+        return out
+
+    for sym in FROM_NUMPY:
+        obj = getattr(numpy, sym, None)
+        if obj is not None:
+            out[sym] = obj
+    for newname, sym in NUMPY_RENAMES.items():
+        obj = getattr(numpy, sym, None)
+        if obj is not None:
+            out[newname] = obj
+
+    if numpy_financial is not None:
+        for sym in FROM_NUMPY_FINANCIAL:
+            obj = getattr(numpy_financial, sym, None)
+            if obj is not None:
+                out[sym] = obj
+    return out
+
+def make_symbol_table(use_numpy=True, nested=False, top=True, config=None, **kws):
     """Create a default symboltable, taking dict of user-defined symbols.
 
     Arguments
@@ -534,6 +543,8 @@ def make_symbol_table(use_numpy=True, nested=False, top=True,  **kws):
        whether to make a "new-style" nested table instead of a plain dict [False]
     top : bool, optional
        whether this is the top-level table in a nested-table [True]
+    config : dict or None, optional
+       asteval configuration [if None, efault configuration will be used)
     kws :  optional
        additional symbol name, value pairs to include in symbol table
 
@@ -543,29 +554,67 @@ def make_symbol_table(use_numpy=True, nested=False, top=True,  **kws):
        a symbol table that can be used in `asteval.Interpereter`
 
     """
+    if config is None:
+        config = DEFAULT_CONFIG
+
     if nested:
-        name = '_'
-        if top:
-            name = '_main'
-            if 'name' in kws:
-                name = kws.pop('name')
-        symtable = Group(name=name, Group=Group)
+        name = '_main'
+        if 'name' in kws:
+            name = kws.pop('name')
+        symtable = Group(name=name)
+        symtable['builtins'] = Group(name='builtins', Group=Group)
+        symtable['exceptions'] = Group(name='exceptions')
+
+        for name in FROM_PY_BUILTINS:
+            obj = __builtins__.get(name, EmptyVal)
+            if not isinstance(obj, Empty):
+                setattr(symtable['builtins'], name, obj)
+        for name in FROM_PY_EXCEPTIONS:
+            obj = __builtins__.get(name, EmptyVal)
+            if not isinstance(obj, Empty):
+                setattr(symtable['exceptions'], name, obj)
+
+        if config.get('getattr', False):
+            symtable['builtins'].getattr = getattr
+            symtable['builtins'].hasattr = hasattr
+        if config.get('setattr', False):
+            symtable['builtins'].setattr = setattr
+
+        for name, obj in LOCALFUNCS.items():
+            setattr(symtable['builtins'], name, obj)
+
+        symtable['math'] = Group(name='math')
+        for name in FROM_MATH:
+            obj = getattr(math, name, EmptyVal)
+            if not isinstance(obj, Empty):
+                setattr(symtable['math'], name, obj)
+
+        _searchgroups = ['builtins', 'exceptions', 'math']
+
+        if use_numpy:
+            symtable['np'] = Group(name='numpy')
+            for name, obj in get_numpy_symbols().items():
+                setattr(symtable['np'], name, obj)
+            _searchgroups = ['builtins', 'exceptions', 'np', 'math']
+
+        symtable['_searchgroups'] = _searchgroups
+
     else:
         symtable = {}
 
-    symtable.update(BUILTINS_TABLE)
-    symtable.update(LOCALFUNCS)
-    symtable.update(kws)
-    math_functions = dict(MATH_TABLE.items())
-    if use_numpy:
-        math_functions.update(NUMPY_TABLE)
+        for symlist, source in ((FROM_PY_BUILTINS, __builtins__),
+                                (FROM_PY_EXCEPTIONS, __builtins__)):
+            symtable.update({sym: source.get(sym) for sym in symlist if sym in source})
 
-    if nested:
-        symtable['math'] = Group(name='math', **math_functions)
-        symtable['Group'] = Group
-        symtable._searchgroups = ('math',)
-    else:
-        symtable.update(math_functions)
+        symtable.update({sym: getattr(math, sym) for sym in FROM_MATH if hasattr(math, sym)})
+        symtable.update(LOCALFUNCS)
+        if config.get('getattr', False):
+            symtable.update({'getattr': getattr, 'hasattr': hasattr})
+        if config.get('setattr', False):
+            symtable.update({'setattr': setattr, 'delattr': delattr})
+        if use_numpy:
+            symtable.update(get_numpy_symbols())
+
     symtable.update(**kws)
     return symtable
 
