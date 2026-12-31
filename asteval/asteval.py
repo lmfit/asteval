@@ -768,36 +768,44 @@ class Interpreter:
             expr = node.body
         return self.run(expr)
 
+    def _run_loop_body(self, node):
+        """Run the body of a loop once. Return False if it ended the loop."""
+        self._interrupt = None
+        for tnode in node.body:
+            self.run(tnode)
+            if self._interrupt is not None:
+                break
+        ended = isinstance(self._interrupt, (ast.Break, ast.Return))
+        # "break" and "continue" are done, "return" also ends the outer loops
+        if not isinstance(self._interrupt, ast.Return):
+            self._interrupt = None
+        return not ended
+
+    def _run_loop_else(self, node):
+        """Run the else block of a loop. "break" and "continue" in it are kept,
+        as they are for the outer loop."""
+        self._interrupt = None
+        for tnode in node.orelse:
+            self.run(tnode)
+            if self._interrupt is not None:
+                break
+
     def on_while(self, node):    # ('test', 'body', 'orelse')
         """While blocks."""
         while self.run(node.test):
-            self._interrupt = None
-            for tnode in node.body:
-                self.run(tnode)
-                if self._interrupt is not None:
-                    break
-            if isinstance(self._interrupt, (ast.Break, ast.Return)):
+            if not self._run_loop_body(node):
                 break
         else:
-            for tnode in node.orelse:
-                self.run(tnode)
-        self._interrupt = None
+            self._run_loop_else(node)
 
     def on_for(self, node):    # ('target', 'iter', 'body', 'orelse')
         """For blocks."""
         for val in self.run(node.iter):
             self.node_assign(node.target, val)
-            self._interrupt = None
-            for tnode in node.body:
-                self.run(tnode)
-                if self._interrupt is not None:
-                    break
-            if isinstance(self._interrupt, (ast.Break, ast.Return)):
+            if not self._run_loop_body(node):
                 break
         else:
-            for tnode in node.orelse:
-                self.run(tnode)
-        self._interrupt = None
+            self._run_loop_else(node)
 
     def on_with(self, node):    # ('items', 'body', 'type_comment')
         """with blocks."""
