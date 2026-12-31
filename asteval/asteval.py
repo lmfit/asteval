@@ -589,13 +589,14 @@ class Interpreter:
                          self.raise_exception, node)
 
         elif node.__class__ == ast.Subscript:
+            sym = self.run(node.value)
             nslice = self.run(node.slice)
-            if is_hashable(nslice) or isinstance(nslice, slice):
-                self.run(node.value)[nslice] = val
-            else:
+            if isinstance(sym, dict) and not is_hashable(nslice):
                 errmsg = f"unhashable type {type(nslice)}"
                 self.raise_exception(node.slice, exc=TypeError,
                                      msg=errmsg)
+            else:
+                sym[nslice] = val
 
 
         elif node.__class__ == ast.Starred:
@@ -667,12 +668,13 @@ class Interpreter:
 
     def on_subscript(self, node): # ('value', 'slice', 'ctx')
         """Subscript handling"""
+        val = self.run(node.value)
         mkey = self.run(node.slice)
-        if is_hashable(mkey) or isinstance(mkey, slice):
-            return self.run(node.value)[mkey]
-        else:
+        if isinstance(val, dict) and not is_hashable(mkey):
             errmsg = f"unhashable type {type(mkey)}"
             self.raise_exception(node.slice, exc=TypeError, msg=errmsg)
+        else:
+            return val[mkey]
 
 
     def on_delete(self, node):    # ('targets',)
@@ -696,12 +698,14 @@ class Interpreter:
                 else:
                     delattr(obj, tnode.attr)
             elif tnode.__class__ == ast.Subscript:
+                sym = self.run(tnode.value)
                 nslice = self.run(tnode.slice)
-                if not (is_hashable(nslice) or isinstance(nslice, slice)):
+                if isinstance(sym, dict) and not is_hashable(nslice):
                     errmsg = f"unhashable type {type(nslice)}"
                     self.raise_exception(tnode.slice, exc=TypeError,
                                          msg=errmsg)
-                del self.run(tnode.value)[nslice]
+                else:
+                    del sym[nslice]
 
     def on_unaryop(self, node):    # ('op', 'operand')
         """Unary operator."""
