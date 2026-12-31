@@ -28,7 +28,7 @@ try:
     import numpy as np
     from numpy.testing import assert_allclose
 except ImportError:
-    np is None
+    np =  None
 
 
 def make_interpreter(nested_symtable=True, writer=None, **kws):
