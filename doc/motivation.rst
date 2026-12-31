@@ -34,7 +34,7 @@ Python :py:mod:`ast` module makes it much easier to implement a feature-rich
 scientific calculator, including slicing, complex numbers, keyword arguments to
 functions, etc.
 
-In fact, the apprach of using the :py:mod:`ast` module meant that
+In fact, the approach of using the :py:mod:`ast` module meant that
 adding more complex programming constructs like conditionals, loops,
 exception handling, and even user-defined functions was fairly simple.
 An important benefit of this approach is that whole categories of

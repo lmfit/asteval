@@ -3,6 +3,7 @@
 Base TestCase for asteval
 """
 import ast
+import contextlib
 import math
 import os
 import textwrap
@@ -16,16 +17,18 @@ from types import SimpleNamespace
 
 import pytest
 
+from asteval import astutils
+from asteval import asteval as asteval_mod
 from asteval import Interpreter, NameFinder, make_symbol_table
-from asteval.astutils import get_ast_names
+from asteval.astutils import (ExceptionHolder, Empty, Group, Procedure,
+                              get_ast_names, is_hashable, make_symbol_table,
+                              valid_symbol_name, NameFinder)
 
-HAS_NUMPY = False
 try:
     import numpy as np
     from numpy.testing import assert_allclose
-    HAS_NUMPY = True
 except ImportError:
-    HAS_NUMPY = False
+    np =  None
 
 
 def make_interpreter(nested_symtable=True, writer=None, **kws):
@@ -50,27 +53,27 @@ def read_stdout(interp):
 
 def isvalue(interp, sym, val):
     tval = interp.symtable.get(sym)
-    if HAS_NUMPY and isinstance(tval, np.ndarray):
+    if np is not None and isinstance(tval, np.ndarray):
         assert_allclose(tval, val, rtol=0.01)
     else:
         assert tval == val
 
 def isnear(interp, expr, val):
     tval = interp(expr)
-    if HAS_NUMPY:
+    if np is not None:
         assert_allclose(tval, val, rtol=1.e-4, atol=1.e-4)
 
 def istrue(interp, expr):
     """assert that an expression evaluates to True"""
     val = interp(expr)
-    if HAS_NUMPY and isinstance(val, np.ndarray):
+    if np is not None and isinstance(val, np.ndarray):
         val = np.all(val)
     return bool(val)
 
 def isfalse(interp, expr):
     """assert that an expression evaluates to False"""
     val = interp(expr)
-    if HAS_NUMPY and isinstance(val, np.ndarray):
+    if np is not None and isinstance(val, np.ndarray):
         val = np.all(val)
     return not bool(val)
 
@@ -219,7 +222,7 @@ def test_verylong_strings(nested):
 def test_ndarray_index(nested):
     """nd array indexing"""
     interp = make_interpreter(nested_symtable=nested)
-    if HAS_NUMPY:
+    if np is not None:
         interp("a_ndarray = 5*arange(20)")
         assert interp("a_ndarray[2]") == 10
         assert interp("a_ndarray[4]") == 20
@@ -230,7 +233,7 @@ def test_ndarrayslice(nested):
     interp = make_interpreter(nested_symtable=nested)
     interp("xlist = list(range(12))")
     istrue(interp, "xlist[::3] == [0, 3, 6, 9]")
-    if HAS_NUMPY:
+    if np is not None:
         interp("a_ndarray = arange(200).reshape(10, 20)")
         istrue(interp, "a_ndarray[1:3,5:7] == array([[25,26], [45,46]])")
         interp("y = arange(20).reshape(4, 5)")
@@ -431,7 +434,7 @@ def test_for(nested):
             """))
     isvalue(interp, 'n', -1)
 
-    if HAS_NUMPY:
+    if np is not None:
         interp(textwrap.dedent("""
                 n=0
                 for i in arange(10):
@@ -461,7 +464,7 @@ def test_for_break(nested):
                 n = -1
             """))
     isvalue(interp, 'n', 3)
-    if HAS_NUMPY:
+    if np is not None:
         interp(textwrap.dedent("""
                 n=0
                 for i in arange(10):
@@ -542,7 +545,7 @@ def test_cmp(nested):
 def test_comparisons_return(nested):
     """test comparisons that do not return a bool"""
     interp = make_interpreter(nested_symtable=nested)
-    if HAS_NUMPY:
+    if np is not None:
 
         x = np.arange(10)/1.2
         out = x > 2.3
@@ -613,7 +616,7 @@ def test_assignment(nested):
     isvalue(interp, "s1", "a string")
     interp('b = (1,2,3)')
     isvalue(interp, "b", (1, 2, 3))
-    if HAS_NUMPY:
+    if np is not None:
         interp('a = 1.*arange(10)')
         isvalue(interp, "a", np.arange(10))
         interp('a[1:5] = 1 + 0.5 * arange(4)')
@@ -777,7 +780,7 @@ def test_runtimeerrors_1(nested):
 @pytest.mark.parametrize("nested", [False, True])
 def test_ndarrays(nested):
     """simple ndarrays"""
-    if HAS_NUMPY:
+    if np is not None:
         interp = make_interpreter(nested_symtable=nested)
         interp('n = array([11, 10, 9])')
         istrue(interp, "isinstance(n, ndarray)")
@@ -841,7 +844,7 @@ def test_math1(nested):
     isnear(interp, 'sin(pi/2)', 1)
     isnear(interp, 'cos(pi/2)', 0)
     istrue(interp, 'exp(0) == 1')
-    if HAS_NUMPY:
+    if np is not None:
         isnear(interp, 'exp(1)', np.e)
 
 @pytest.mark.parametrize("nested", [False, True])
@@ -1042,7 +1045,7 @@ def test_ifexp(nested):
 @pytest.mark.parametrize("nested", [False, True])
 def test_index_assignment(nested):
     """test indexing / subscripting on assignment"""
-    if HAS_NUMPY:
+    if np is not None:
         interp = make_interpreter(nested_symtable=nested)
         interp('x = arange(10)')
         interp('l = [1,2,3,4,5]')
@@ -1600,7 +1603,7 @@ def test_safe_funcs(nested):
 
 @pytest.mark.parametrize("nested", [False, True])
 def test_safe__numpyfuncs(nested):
-    if HAS_NUMPY:
+    if np is not None:
         interp = make_interpreter(nested_symtable=nested)
         interp("arg = linspace(0, 20000, 21)")
         interp("a = 3**arg")
@@ -1781,7 +1784,7 @@ def test_get_user_symbols(nested):
 @pytest.mark.parametrize("nested", [False, True])
 def test_custom_symtable(nested):
     "test making and using a custom symbol table"
-    if HAS_NUMPY:
+    if np is not None:
         def cosd(x):
             "cos with angle in degrees"
             return np.cos(np.radians(x))
@@ -1821,7 +1824,7 @@ def test_custom_symtable(nested):
 @pytest.mark.parametrize("nested", [False, True])
 def test_numpy_renames_in_custom_symtable(nested):
     """test that numpy renamed functions are in symtable"""
-    if HAS_NUMPY:
+    if np is not None:
         sym_table = make_symbol_table(nested=nested)
         lnfunc = sym_table.get('ln', None)
         assert lnfunc is not None
@@ -1890,7 +1893,7 @@ def test_chained_compparisons(nested):
 
 @pytest.mark.parametrize("nested", [False, True])
 def test_array_compparisons(nested):
-    if HAS_NUMPY:
+    if np is not None:
         interp = make_interpreter(nested_symtable=nested)
         interp("sarr = arange(8)")
         sarr = np.arange(8)
@@ -2281,7 +2284,7 @@ def test_exiting_exceptions(nested):
 @pytest.mark.parametrize("nested", [False, True])
 def test_unsafe_ndarray_attrs(nested):
     "test that ndarrays cannot access ctypes, dump, and tofile"
-    if HAS_NUMPY:
+    if np is not None:
         interp = make_interpreter(nested_symtable=nested)
         interp("arr = arange(100)/5.0")
         interp("y = arr.ctypes")
@@ -2297,7 +2300,7 @@ def test_unsafe_ndarray_attrs(nested):
 @pytest.mark.parametrize("nested", [False, True])
 def test_unsafe_ndarray_subclass_attrs(nested):
     "test that ndarray subclasses (as classes) cannot access dump and tofile"
-    if HAS_NUMPY:
+    if np is not None:
         interp = make_interpreter(nested_symtable=nested)
         interp("arr = arange(10)/5.0")
         interp("matrix.tofile(arr, 'file.out')")
@@ -2456,6 +2459,594 @@ def test_tryexcept_message_per_error(nested):
             """))
     assert len(interp.error) == 0
     isvalue(interp, 'x', ["'a'", "'b'"])
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_with_getattr(nested):
+    """test that using with_getattr and with_setattr work"""
+
+    interp = make_interpreter(nested_symtable=nested, with_getattr=True)
+    interp("x = ['a', 'b', 'c']")
+    interp("count_method = getattr(x, 'count')")
+    interp("has_reverse = hasattr(x, 'reverse')")
+    interp("x_a_count = count_method('a')")
+
+    assert len(interp.error) == 0
+    isvalue(interp, 'has_reverse', True)
+    isvalue(interp, 'x_a_count', 1)
+
+    # use Group to allow setattr
+    interp = make_interpreter(nested_symtable=nested,
+                              user_symbols={'group': Group},
+                              with_setattr=True)
+
+    interp('g1 = group(a = 3.0, b=7)')
+    interp('setattr(g1, "c", 92)')
+
+    assert len(interp.error) == 0
+    interp('g1_c = g1.c')
+    isvalue(interp, 'g1_c', 92)
+
+
+
+@pytest.fixture(params=[True, False], ids=['nested', 'flat'])
+def interp(request):
+    return Interpreter(nested_symtable=request.param, writer=StringIO(),
+                       err_writer=StringIO())
+
+
+def errors(interp):
+    return [e.get_error()[0] for e in interp.error]
+
+
+def test_is_hashable():
+    assert is_hashable(1)
+    assert not is_hashable([1])
+
+
+def test_empty():
+    e = Empty()
+    assert not e.__nonzero__()
+    assert repr(e) == 'Empty'
+
+
+def test_exception_holder_repr():
+    eh = ExceptionHolder(None, exc=ValueError, msg='bad')
+    assert repr(eh) == f"ExceptionHolder({ValueError}, bad)"
+
+
+def test_group_behaviors():
+    g = Group(name='g')
+    assert g == g
+    assert not (g == Group(name='g'))   # equality is identity
+    with pytest.raises(SyntaxError):
+        setattr(g, 'bad name', 1)
+    assert g.__getattr__('missing', 5) == 5
+    with pytest.raises(AttributeError):
+        g.__getattr__('missing')
+    with pytest.raises(SyntaxError):
+        g['bad name'] = 1
+    g['ok'] = 2
+    assert g.ok == 2
+
+
+def test_group_searchgroups_lookup():
+    g = Group(name='top', searchgroups=('sub',))
+    g['sub'] = Group(name='sub', val=3)
+    assert g.get('val') == 3
+    assert g.get('nothere') is None
+
+
+@pytest.mark.skipif(np is None, reason='numpy required')
+def test_symbol_table_numpy_and_name():
+    st = make_symbol_table(use_numpy=True, nested=True, top=True, name='mine')
+    assert st.__name__ == 'mine'
+    st = make_symbol_table(use_numpy=True, nested=False)
+    assert st['sqrt'] is np.sqrt
+    st = make_symbol_table(use_numpy=False, nested=False)
+    assert st['sqrt'] is math.sqrt
+
+
+def test_symbol_table_nested_top_default_name():
+    st = make_symbol_table(nested=True, top=True, use_numpy=False)
+    assert st.__name__ == '_main'
+
+
+def test_valid_symbol_name_encoding_and_failures():
+    assert valid_symbol_name('abc')
+    assert not valid_symbol_name('1abc')
+    assert not valid_symbol_name('a b')
+    assert not valid_symbol_name('for')
+
+
+def test_name_finder_subscript():
+    nf = NameFinder()
+    nf.visit(ast.parse('a.b[0].c + d[1]'))
+    assert 'a' in nf.names or 'd' in nf.names
+    assert 'a.b[0].c' in nf.names or 'a' in nf.names
+    assert get_ast_names(ast.parse('x[1] + y')) is not None
+
+
+def test_unsafe_module_via_attribute(interp):
+    interp('import os')
+    assert interp.error
+    interp.error = []
+    interp('x = (1).__class__.__mro__')
+    assert interp.error
+
+
+def test_procedure_text_and_signature(interp):
+    interp(textwrap.dedent("""
+        def f(a, b=2, *, c, d=4):
+            return a + b + c + d
+        def g(*args, e, **kws):
+            return e
+        g2 = lambda x, y=1: x + y
+    """))
+    assert interp('f(1, c=3)') == 10
+    assert interp('g(e=7)') == 7
+    sig = interp.symtable['f'].__signature__()
+    assert '*' in sig and 'c' in sig and 'd=4' in sig
+    sig = interp.symtable['g'].__signature__()
+    assert '*args' in sig and 'e' in sig and '**kws' in sig
+    assert interp('g2(1)') == 2
+    assert set(dir(interp.symtable['f'])) >= {'argnames', 'name'}
+
+
+def test_procedure_setattr_after_init(interp):
+    interp('def f(a):\n    return a')
+    proc = interp.symtable['f']
+    with pytest.raises(TypeError):
+        proc.name = 'other'
+    assert proc.name == 'f'
+
+
+def test_procedure_unnamed_lambda_text(interp):
+    interp('f = lambda x: x*2')
+    assert interp('f(3)') == 6
+    proc = interp.symtable['f']
+    assert 'lambda' in proc.__text__ or 'x' in proc.__text__
+
+
+def test_procedure_multiple_values_for_keyword(interp):
+    interp('def f(a, b):\n    return a + b')
+    interp('f(1, a=2)', raise_errors=False)
+    assert 'TypeError' in errors(interp)
+
+
+def test_procedure_exception_cleanup(interp):
+    interp('def f(x):\n    return 1/x')
+    with pytest.raises(ZeroDivisionError):
+        interp('f(0)', raise_errors=True)
+    assert interp._calldepth == 0
+    assert interp('f(2)') == 0.5
+
+
+def test_procedure_return_none_and_error_break(interp):
+    interp(textwrap.dedent("""
+        def f():
+            return None
+        def g():
+            y = 1
+            return y
+        def h():
+            x = 1
+            raise ValueError('oops')
+            x = 2
+    """))
+    assert interp('f()') is None
+    assert interp('g()') == 1
+    interp('h()')
+    assert 'ValueError' in errors(interp)
+
+
+def test_nested_symtable_searchgroups(interp):
+    if not interp.config.get('nested_symtable'):
+        pytest.skip('nested only')
+    interp.symtable['_searchgroups'] = ('grp',)
+    interp.symtable['grp'] = Group(name='grp', z=5)
+    interp('def f():\n    return z')
+    assert interp('f()') == 5
+
+
+# ---------------------------------------------------------------- asteval
+def test_syntax_error_in_parse(interp):
+    interp('x = (')
+    assert 'SyntaxError' in errors(interp)
+
+
+@contextlib.contextmanager
+def broken_parse(exc):
+    """make asteval's ast.parse raise exc, for the duration of the block only"""
+    real = ast.parse
+    def boom(*args, **kws):
+        raise exc()
+    ast.parse = boom
+    try:
+        yield
+    finally:
+        ast.parse = real
+
+
+def test_parse_generic_exception(interp):
+    with broken_parse(ValueError):
+        with pytest.raises(RuntimeError):
+            interp.parse('1+1')
+
+
+@pytest.mark.parametrize('exc', [KeyboardInterrupt, SystemExit])
+def test_parse_system_exits(interp, exc):
+    with broken_parse(exc):
+        with pytest.raises(RuntimeError):
+            interp.parse('1+1')
+
+
+@pytest.mark.parametrize('exc', [KeyboardInterrupt, SystemExit])
+def test_run_system_exits(interp, exc):
+    def boom():
+        raise exc()
+    interp.symtable['boom'] = boom
+    with pytest.raises(RuntimeError):
+        interp('boom()', raise_errors=True)
+
+
+def test_eval_show_errors_and_raise(interp):
+    assert interp('1/0', show_errors=True, raise_errors=False) is None
+    assert 'ZeroDivisionError' in errors(interp)
+    with pytest.raises(ZeroDivisionError):
+        interp('1/0', raise_errors=True)
+
+
+def test_eval_syntax_error_show_and_raise(interp):
+    interp('1 +', show_errors=True, raise_errors=False)
+    assert 'SyntaxError' in interp.err_writer.getvalue() or \
+        'syntax' in interp.err_writer.getvalue().lower()
+    with pytest.raises(SyntaxError):
+        interp('1 +', raise_errors=True)
+    interp.error = []
+    interp('1 +', show_errors=False, raise_errors=False)
+
+
+def test_raise_exception_without_exc(interp):
+    # no exception type given, and none recorded: falls back to Exception
+    interp.error = [ExceptionHolder(None, exc=None, msg='')]
+    with pytest.raises(Exception) as info:
+        interp.raise_exception(None, msg='plain')
+    assert type(info.value) is Exception
+    assert interp.error == []
+
+
+def test_max_string_length(interp):
+    interp('s = "a" * 1000')
+    interp('t = s * 10000000', raise_errors=False)
+    assert errors(interp)
+    interp.error = []
+    interp('u = s * 10000000; u', raise_errors=False)
+    assert errors(interp)
+
+
+def test_max_string_length_node_run(interp, monkeypatch):
+    monkeypatch.setattr(asteval_mod, 'MAX_STR_LEN', 10)
+    interp('x = "a" * 20', raise_errors=False)
+    assert 'RuntimeError' in errors(interp)
+    interp.error = []
+    interp('y = "a"\ny + "b"*20 + "c"', raise_errors=False)
+    assert 'RuntimeError' in errors(interp)
+    interp.error = []
+    interp('"abcdefghijklmnop"', raise_errors=False)
+    assert 'RuntimeError' in errors(interp)
+
+
+def test_import_errors_and_alias(interp):
+    imp = Interpreter(config={'import': True, 'importfrom': True},
+                      nested_symtable=interp.config['nested_symtable'])
+    imp('import not_a_real_module_xyz', raise_errors=False)
+    assert 'ImportError' in errors(imp)
+    imp.error = []
+    imp('import math as m2')
+    assert imp.symtable['m2'].__name__ == 'math'
+    imp('from math import sqrt as sq, cos')
+    assert imp('sq(4)') == 2.0
+    assert imp('cos(0)') == 1.0
+
+
+def test_return_none_at_toplevel_and_in_function(interp):
+    interp('return 1', raise_errors=False)
+    assert 'SyntaxError' in errors(interp)
+    interp.error = []
+    interp('def f():\n    return\n')
+    assert interp('f()') is None
+
+
+def test_expression_node(interp):
+    # ast.Expression nodes are handled like modules
+    assert interp.on_expression(ast.parse('x = 3')) is None
+    assert interp.symtable['x'] == 3
+
+
+def test_assign_to_attribute_load_ctx(interp):
+    node = ast.parse('a.b').body[0].value
+    assert node.ctx.__class__ == ast.Load
+    interp.symtable['a'] = Group(name='a')
+    with pytest.raises(AttributeError):
+        interp.node_assign(node, 1)
+
+
+def test_unhashable_subscript_assign_and_get(interp):
+    interp('d = {}\nk = [1]')
+    interp('d[k] = 1', raise_errors=False)
+    assert 'TypeError' in errors(interp)
+    interp.error = []
+    interp('d[k]', raise_errors=False)
+    assert 'TypeError' in errors(interp)
+
+
+def test_unhashable_subscript_delete(interp):
+    interp('d = {}\nk = [1]')
+    interp('del d[k]', raise_errors=False)
+    assert 'TypeError' in errors(interp)
+
+
+def test_dict_comprehension_unhashable_key(interp):
+    interp('z = {[1]: i for i in range(2)}', raise_errors=False)
+    assert 'TypeError' in errors(interp)
+
+
+def test_comprehension_invalid_target(interp):
+    interp('z = [i for None in range(2)]', raise_errors=False)
+    assert errors(interp)
+    interp.error = []
+    interp('z = [i for (a, *b) in [(1, 2, 3)] for i in b]')
+    assert interp('z') == [2, 3]
+    interp.error = []
+    interp.readonly_symbols.add('ro')
+    interp('z = [1 for ro in range(2)]', raise_errors=False)
+    assert 'NameError' in errors(interp)
+
+
+def test_comprehension_starred_target(interp):
+    interp('z = [b for a, *b in [(1, 2, 3), (4, 5)]]')
+    assert interp('z') == [[2, 3], [5]]
+
+
+def test_delete_branches(interp):
+    interp('x = 1\ny = 2\ndel x, y')
+    assert 'x' not in interp.symtable and 'y' not in interp.symtable
+    interp('lst = [1, 2, 3]\ndel lst[0]')
+    assert interp('lst') == [2, 3]
+    interp('dd = {"a": 1, "b": 2}\ndel dd["a"]')
+    assert interp('dd') == {'b': 2}
+
+
+def test_delete_nested_subscript(interp):
+    interp('c = {"a": {"b": 1, "c": 2}}\ndel c["a"]["b"]')
+    assert interp('c') == {'a': {'c': 2}}
+
+
+def test_delete_readonly_name_is_ignored(interp):
+    interp.readonly_symbols.add('keepme')
+    interp.symtable['keepme'] = 1
+    interp('del keepme')
+    assert interp.symtable['keepme'] == 1
+
+
+def test_delete_attribute(interp):
+    interp.symtable['obj'] = Group(name='obj', val=1)
+    interp('del obj.val', raise_errors=False)
+    assert 'val' not in interp.symtable['obj']
+
+
+
+
+
+def test_on_attribute_del_ctx(interp):
+    class Obj:
+        pass
+    o = Obj()
+    o.q = 1
+    interp.symtable['o'] = o
+    node = ast.parse('o.q').body[0].value
+    node.ctx = ast.Del()
+    interp.on_attribute(node)
+    assert not hasattr(o, 'q')
+
+
+def test_with_statement(interp):
+    class CM:
+        def __init__(self):
+            self.log = []
+        def __enter__(self):
+            self.log.append('enter')
+            return 7
+        def __exit__(self, *a):
+            self.log.append('exit')
+            return False
+    cm = CM()
+    interp.symtable['cm'] = cm
+    interp('with cm as v:\n    w = v + 1')
+    assert interp('w') == 8
+    interp('with cm:\n    w = 2')
+    assert cm.log == ['enter', 'exit', 'enter', 'exit']
+    interp('with 5:\n    pass', raise_errors=False)
+    assert 'TypeError' in errors(interp)
+
+
+def test_with_interrupt_breaks_body(interp):
+    class CM:
+        def __enter__(self): return 1
+        def __exit__(self, *a): return False
+    interp.symtable['cm'] = CM()
+    interp(textwrap.dedent("""
+        for i in range(3):
+            with cm:
+                if i == 1:
+                    break
+                a = i
+    """))
+    assert interp('a') == 0
+
+
+def test_except_handler_forms(interp):
+    interp(textwrap.dedent("""
+        res = []
+        try:
+            1/0
+        except (ZeroDivisionError, ValueError) as e:
+            res.append('tuple')
+        try:
+            int('x')
+        except ValueError:
+            res.append('single')
+        try:
+            1/0
+        except:
+            res.append('bare')
+        try:
+            1/0
+        except Exception:
+            res.append('base')
+    """))
+    assert interp('res') == ['tuple', 'single', 'bare', 'base']
+
+
+def test_except_handler_node(interp):
+    node = ast.parse('try:\n    pass\nexcept ValueError as e:\n    pass').body[0]
+    hnd = node.handlers[0]
+    interp.symtable['ValueError'] = ValueError
+    res = interp.on_excepthandler(hnd)
+    assert res[0] is ValueError and res[1] == 'e'
+
+
+def test_call_func_not_callable(interp):
+    interp('x = 3')
+    interp('x()', raise_errors=False)
+    assert errors(interp)
+
+
+def test_call_with_starargs_kwargs_attr(interp, monkeypatch):
+    # Python>=3.5 has no starargs/kwargs on Call; emulate for older AST
+    node = ast.parse('f(1)').body[0].value
+    node.starargs = ast.parse('[2, 3]').body[0].value
+    node.kwargs = ast.parse('{"k": 4}').body[0].value
+    interp.symtable['f'] = lambda *a, **k: (a, k)
+    assert interp.on_call(node) == ((1, 2, 3), {'k': 4})
+
+
+def test_call_bad_keyword_node(interp):
+    node = ast.parse('f(1)').body[0].value
+    node.keywords = ['notakeyword']
+    interp.symtable['f'] = lambda *a, **k: 1
+    with pytest.raises(Exception, match='keyword error'):
+        interp.on_call(node)
+
+
+def test_print_to_writer_and_flush(interp):
+    interp('print("hello", "there", sep="-", end="!\\n", flush=True)')
+    assert interp.writer.getvalue() == 'hello-there!\n'
+    interp.config['print'] = False
+    interp('print("nope")')
+    assert 'nope' not in interp.writer.getvalue()
+
+
+def test_print_flush_without_flush_attr(interp):
+    class W:
+        def __init__(self):
+            self.buf = ''
+        def write(self, s):
+            self.buf += s
+    interp.writer = W()
+    interp('print("hi", flush=True)')
+    assert interp.writer.buf == 'hi\n'
+
+
+def test_decorated_procedure(interp):
+    interp.symtable['deco'] = lambda f: f
+    interp('@deco\ndef f():\n    return 1', raise_errors=False)
+    assert errors(interp)
+
+
+def test_augassign_container_types(interp):
+    interp('a = [1]\nb = a\na += [2]')
+    assert interp('b') == [1, 2]
+    interp('s = {1}\nt = s\ns |= {2}')
+    assert interp('t') == {1, 2}
+    interp('d = {"a": 1}\nd |= {"b": 2}')
+    assert interp('d') == {'a': 1, 'b': 2}
+    interp('q = 1\nq += 2')
+    assert interp('q') == 3
+
+
+@pytest.mark.skipif(np is None, reason='numpy required')
+def test_augassign_numpy_inplace(interp):
+    interp('import numpy as np') if False else None
+    interp.symtable['arr'] = np.arange(3)
+    interp('b = arr\narr += 1')
+    assert list(interp.symtable['b']) == [1, 2, 3]
+
+
+def test_name_param_and_del_ctx(interp):
+    node = ast.Name(id='abc', ctx=ast.Del())
+    assert interp.on_name(node) == 'abc'
+    node = ast.Name(id='abc', ctx=ast.Param()) if hasattr(ast, 'Param') else None
+    if node is not None:
+        assert interp.on_name(node) == 'abc'
+
+
+def test_attribute_store_ctx(interp):
+    node = ast.parse('a.b').body[0].value
+    node.ctx = ast.Store()
+    interp.symtable['a'] = Group(name='a')
+    with pytest.raises(RuntimeError):
+        interp.on_attribute(node)
+
+
+def test_assign_to_tuple_list_and_starred(interp):
+    interp('a, *b = [1, 2, 3]')
+    assert interp('b') == [2, 3]
+    interp('[c, d] = (4, 5)')
+    assert interp('c + d') == 9
+
+
+def test_interrupt_flag_in_loops(interp):
+    interp(textwrap.dedent("""
+        n = 0
+        while True:
+            n += 1
+            if n > 3:
+                break
+        for i in range(10):
+            if i == 2:
+                continue
+            if i == 5:
+                break
+    """))
+    assert interp('n') == 4
+    assert interp('i') == 5
+
+
+def test_safe_getattr_unsafe_dunder(interp):
+    interp('x = "abc".__class__', raise_errors=False)
+    assert errors(interp)
+    interp.error = []
+    interp('"{0}".format(1)', raise_errors=False)
+    assert 'AttributeError' in errors(interp)
+
+
+def test_unsafe_module_attribute(interp):
+    import os
+    interp.symtable['mod'] = Group(name='mod', osmod=os)
+    interp('mod.osmod', raise_errors=False)
+    assert errors(interp)
+
+
+def test_safe_getattr_unsafe_via_getattr_chain(interp):
+    interp.symtable['holder'] = type('H', (), {'o': __import__('os')})()
+    interp('holder.o', raise_errors=False)
+    assert errors(interp)
+
+
+def test_name_finder_attribute_subscript():
+    names = get_ast_names(ast.parse('a.b.c[2] + z'))
+    assert 'z' in names
 
 if __name__ == '__main__':
     pytest.main(['-v', '-x', '-s'])
