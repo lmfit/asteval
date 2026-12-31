@@ -2842,6 +2842,18 @@ def test_unhashable_subscript_delete(interp):
     assert 'TypeError' in errors(interp)
 
 
+@pytest.mark.skipif(np is None, reason="numpy is not installed")
+def test_numpy_array_fancy_and_boolean_indexing(interp):
+    interp('a = arange(6)')
+    assert list(interp('a[a > 2]')) == [3, 4, 5]
+    assert list(interp('a[[0, 2]]')) == [0, 2]
+    assert list(interp('a[where(a > 2)]')) == [3, 4, 5]
+    interp('a[a > 2] = 0')
+    assert list(interp('a')) == [0, 1, 2, 0, 0, 0]
+    interp('a[[0, 2]] = 9')
+    assert list(interp('a')) == [9, 1, 9, 0, 0, 0]
+
+
 def test_dict_comprehension_unhashable_key(interp):
     interp('z = {[1]: i for i in range(2)}', raise_errors=False)
     assert 'TypeError' in errors(interp)
