@@ -1938,6 +1938,62 @@ def test_inner_return(nested):
     assert out == (0, 4, 5)
 
 @pytest.mark.parametrize("nested", [False, True])
+def test_loop_interrupts_match_python(nested):
+    """break, continue and return in nested loops and in the else blocks of loops"""
+    code = textwrap.dedent("""
+        def return_from_inner_for():
+            while True:
+                for i in range(3):
+                    return 'found'
+
+        def return_none_from_inner_while():
+            while True:
+                while True:
+                    return
+
+        def while_test_after_continue():
+            i = 0
+            while i < 3:
+                i += 1
+                if i == 100:
+                    break
+                continue
+            return i
+
+        def else_after_continue():
+            out = []
+            for i in range(3):
+                continue
+            else:
+                out.append('for')
+            return out
+
+        def interrupts_in_else():
+            out = []
+            for i in range(5):
+                for j in range(2):
+                    pass
+                else:
+                    if i == 1:
+                        continue
+                    if i == 3:
+                        break
+                out.append(i)
+            return out
+
+        results = [return_from_inner_for(), return_none_from_inner_while(),
+                   while_test_after_continue(), else_after_continue(),
+                   interrupts_in_else()]
+    """)
+    expected = {}
+    exec(code, expected)
+    interp = make_interpreter(nested_symtable=nested)
+    interp(code)
+    assert len(interp.error) == 0
+    assert interp.symtable['results'] == expected['results']
+
+
+@pytest.mark.parametrize("nested", [False, True])
 def test_nested_break(nested):
     interp = make_interpreter(nested_symtable=nested)
     interp(textwrap.dedent("""
