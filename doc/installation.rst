@@ -8,16 +8,17 @@ Installation
 .. _PyPI:  https://pypi.org/project/asteval/
 
 Asteval is a pure Python library. The latest version is |release|,
-supporting Python 3.10 through 3.14.
+supporting Python 3.11 through 3.15.
 
-Installing `asteval` requires `setuptools` and `setuptools_scm`. No other
-libraries outside of the standard library are required.  If `numpy`_ and
-`numpy_financial`_ are available, `asteval` will make use of these libraries.
-Running the test suite requires the `pytest`, `coverage`, and `pytest-cov`
-modules, deployment uses `build` and `twine`, and building the documentation
-requires `sphinx`.
+Installing `asteval` requires `setuptools` and `setuptools_scm`. No
+other libraries outside of the standard library are required.  If
+`numpy`_ and `numpy_financial`_ are available, `asteval` will make use
+of these libraries by default, though use of `numpy`_ can also be
+disabled.  Running the test suite requires the `pytest`, `coverage`,
+and `pytest-cov` modules, deployment uses `build` and `twine`, and
+building the documentation requires `sphinx`.
 
-Python 3.10 through 3.14 are tested on Windows, MacOS, and Linux, with
+Python 3.11 through 3.16 are tested on Windows, MacOS, and Linux, with
 and without `numpy`_ installed.  Older Python versions have generally
 been supported by `asteval` until they are well past the end of
 security fixes.

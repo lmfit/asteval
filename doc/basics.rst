@@ -189,3 +189,7 @@ REPL loop, you'd want to do something similar to
    >>>             print(err.get_error())
    >>>     else:
    >>>         print(result)
+
+
+Unsupported Python features
+=============================
