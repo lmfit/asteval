@@ -810,23 +810,40 @@ class Interpreter:
     def on_with(self, node):    # ('items', 'body', 'type_comment')
         """with blocks."""
         contexts = []
-        for item in node.items:
-            ctx = self.run(item.context_expr)
-            contexts.append(ctx)
-            if hasattr(ctx, '__enter__'):
-                result = ctx.__enter__()
-                if item.optional_vars is not None:
-                    self.node_assign(item.optional_vars, result)
-            else:
-                msg = "object does not support the context manager protocol"
-                raise TypeError(f"'{type(ctx)}' {msg}")
-        for bnode in node.body:
-            self.run(bnode)
-            if self._interrupt is not None:
-                break
-        for ctx in contexts:
+        exc_type = exc_value = exc_tb = None
+        try:
+            for item in node.items:
+                ctx = self.run(item.context_expr)
+                if hasattr(ctx, '__enter__'):
+                    result = ctx.__enter__()
+                    contexts.append(ctx)
+                    if item.optional_vars is not None:
+                        self.node_assign(item.optional_vars, result)
+                else:
+                    msg = "object does not support the context manager protocol"
+                    raise TypeError(f"'{type(ctx)}' {msg}")
+            for bnode in node.body:
+                self.run(bnode)
+                if self._interrupt is not None:
+                    break
+        except BaseException:
+            exc_type, exc_value, exc_tb = exc_info()
+        # Exit in reverse order, passing any exception from entering or
+        # from the body.  A true return suppresses that exception, and
+        # outer contexts then see a clean exit, as in Python.
+        suppressed = False
+        for ctx in reversed(contexts):
             if hasattr(ctx, '__exit__'):
-                ctx.__exit__()
+                if ctx.__exit__(exc_type, exc_value, exc_tb):
+                    suppressed = True
+                    exc_type = exc_value = exc_tb = None
+        if exc_value is not None:
+            raise exc_value.with_traceback(exc_tb)
+        if suppressed:
+            self.error = []
+            self.error_msg = None
+            if isinstance(self._interrupt, ast.Raise):
+                self._interrupt = None
 
     def _extract_names_from_target(self, target):
         """Recursively extract all Name nodes from a target (Name or Tuple)"""
