@@ -644,8 +644,31 @@ class Interpreter:
             self.node_assign(tnode, val)
 
     def on_augassign(self, node):    # ('target', 'op', 'value')
-        """Augmented assign."""
-        target = self.run(node.target)
+        """Augmented assign.
+
+        The target is evaluated only once: for a subscript or attribute
+        target, the container/object (and the subscript key) is kept
+        from the load and reused for the store, as in Python.
+        """
+        target_node = node.target
+        container = None
+        key = None
+        obj = None
+        if target_node.__class__ == ast.Subscript:
+            container = self.run(target_node.value)
+            key = self.run(target_node.slice)
+            if not (is_hashable(key) or isinstance(key, slice)):
+                errmsg = f"unhashable type {type(key)}"
+                self.raise_exception(target_node.slice, exc=TypeError,
+                                     msg=errmsg)
+            target = container[key]
+        elif target_node.__class__ == ast.Attribute:
+            obj = self.run(target_node.value)
+            target = safe_getattr(obj, target_node.attr,
+                                  self.raise_exception, target_node,
+                                  allow_unsafe_modules=self.allow_unsafe_modules)
+        else:
+            target = self.run(target_node)
         value = self.run(node.value)
         mutable = (list, dict, set, bytearray)
         if numpy is not None:
@@ -655,7 +678,14 @@ class Interpreter:
             op = INPLACE_OPERATORS.get(node.op.__class__)
         if op is None:
             op = op2func(node.op)
-        return self.node_assign(node.target, op(target, value))
+        result = op(target, value)
+        if target_node.__class__ == ast.Subscript:
+            container[key] = result
+        elif target_node.__class__ == ast.Attribute:
+            safe_setattr(obj, target_node.attr, result,
+                         self.raise_exception, target_node)
+        else:
+            self.node_assign(target_node, result)
 
 
     def on_slice(self, node):    # ():('lower', 'upper', 'step')

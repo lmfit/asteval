@@ -2240,6 +2240,24 @@ def test_augassign_inplace(nested):
 
 
 @pytest.mark.parametrize("nested", [False, True])
+def test_augassign_target_evaluated_once(nested):
+    """augmented assignment evaluates a subscript target only once"""
+    interp = make_interpreter(nested_symtable=nested)
+    calls = []
+
+    def key():
+        calls.append('key')
+        return 'k'
+
+    interp.symtable['d'] = {'k': 10}
+    interp.symtable['key'] = key
+    interp("d[key()] += 1")
+    check_error(interp, None)
+    assert calls == ['key']
+    assert interp.symtable['d'] == {'k': 11}
+
+
+@pytest.mark.parametrize("nested", [False, True])
 def test_augassign_lineno(nested):
     """test lineno on augassign operation"""
     interp = make_interpreter(nested_symtable=nested)
