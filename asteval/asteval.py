@@ -749,6 +749,10 @@ class Interpreter:
             fileh = kws.pop('file', self.writer)
             sep = kws.pop('sep', ' ')
             end = kws.pop('end', '\n')
+            if kws:
+                raise TypeError(
+                    "print() got an unexpected keyword argument "
+                    f"'{next(iter(kws))}'")
             print(*out, file=fileh, sep=sep, end=end)
             if flush and hasattr(fileh, 'flush'):
                 fileh.flush()

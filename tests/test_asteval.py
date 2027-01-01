@@ -508,6 +508,8 @@ def test_print(nested):
     assert check_output(interp, 'a-b-c', True)
     interp("print('a', 'b', end='!!!')")
     assert check_output(interp, 'a b!!!', True)
+    interp("print('a', bogus=1)")
+    check_error(interp, 'TypeError', 'unexpected keyword argument')
 
 @pytest.mark.parametrize("nested", [False, True])
 def test_repr(nested):
