@@ -2941,6 +2941,33 @@ def test_with_interrupt_breaks_body(interp):
     assert interp('a') == 0
 
 
+def test_with_exit_protocol(interp):
+    # __exit__ gets (exc_type, exc, tb), in reverse order, and may
+    # suppress; generator-based managers require the three arguments
+    log = []
+
+    @contextlib.contextmanager
+    def cm(name, suppress=False):
+        log.append('enter' + name)
+        try:
+            yield name
+        except ValueError:
+            log.append('exit' + name)
+            if not suppress:
+                raise
+        else:
+            log.append('exit' + name)
+
+    interp.symtable['cm'] = cm
+    interp("with cm('1'), cm('2'):\n    pass")
+    assert log == ['enter1', 'enter2', 'exit2', 'exit1']
+    assert interp.error == []
+    log.clear()
+    interp("with cm('1', suppress=True):\n    raise ValueError('x')")
+    assert log == ['enter1', 'exit1']
+    assert interp.error == []
+
+
 def test_except_handler_forms(interp):
     interp(textwrap.dedent("""
         res = []
